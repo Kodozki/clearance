@@ -114,7 +114,7 @@ export function renderItems(list, items, limit) {
     li.append(el('div', 'title', item.title));
     const safe = typeof item.url === 'string' && /^https:\/\//.test(item.url);
     if (safe) {
-      const a = el('a', 'open', actionFor(item) + ' →');
+      const a = el('a', 'open', actionFor(item));
       a.href = item.url;
       a.target = '_blank';
       a.rel = 'noopener';

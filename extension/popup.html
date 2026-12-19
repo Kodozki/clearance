@@ -6,12 +6,14 @@
   <link rel="stylesheet" href="styles.css">
   <style>
     body { width: 340px; }
-    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px; }
-    h2 { font-size: 16px; }
-    .body { padding: 0 14px 14px; }
-    .summary { color: var(--muted); margin: 0 0 10px; }
+    header { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 14px 16px 8px; }
+    h2 { font-size: 20px; }
+    .body { padding: 0 16px 14px; }
+    .summary { margin: 0 0 12px; color: var(--muted); }
     .actions { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
-    .linkish { background: none; border: none; padding: 0; color: var(--accent); }
+    .links { display: flex; gap: 16px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .linkish { background: none; border: none; padding: 0; color: var(--muted); font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; }
+    .linkish:hover { background: none; color: var(--ink); }
   </style>
 </head>
 <body>
@@ -27,7 +29,7 @@
       <span class="foot" id="checked"></span>
       <button id="check">Check now</button>
     </div>
-    <div class="actions">
+    <div class="links">
       <button class="linkish" id="settings">Settings</button>
       <button class="linkish" id="test">Test block (1 min)</button>
     </div>

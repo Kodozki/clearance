@@ -1,18 +1,18 @@
+/* Plain paper-and-ink look: serif headings, mono labels, ruled lists. */
 :root {
-  --bg: #f7f6f3;
+  --bg: #faf8f3;
   --card: #ffffff;
-  --ink: #1f1b2e;
-  --muted: #6b6578;
-  --line: #e6e3ec;
-  --accent: #4b3a8c;
-  --red: #b3261e;
-  --red-bg: #fbeceb;
+  --ink: #161513;
+  --muted: #6a665e;
+  --line: #ddd8cc;
+  --accent: #161513;
+  --red: #b3321b;
   --amber: #8a5a00;
-  --amber-bg: #fdf3dc;
-  --blue: #1d4f91;
-  --blue-bg: #e8f0fb;
-  --green: #1e7a46;
-  --green-bg: #e6f4ec;
+  --blue: #2a5590;
+  --green: #2f6b3a;
+  --serif: "Iowan Old Style", Charter, "Bitstream Charter", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: "Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -21,59 +21,64 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.5 var(--sans);
 }
 
-h1, h2 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h1, h2 { margin: 0; font-family: var(--serif); font-weight: 600; }
+
+/* Small caps-style labels used for tags, status and section names. */
+.label, .pill, .tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 
 button {
   font: inherit;
-  border: 1px solid var(--line);
-  background: var(--card);
+  font-weight: 500;
+  border: 1px solid var(--ink);
+  background: transparent;
   color: var(--ink);
-  border-radius: 8px;
-  padding: 7px 12px;
+  border-radius: 3px;
+  padding: 6px 12px;
   cursor: pointer;
 }
-button:hover { border-color: #cfc9da; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.primary:hover { background: #3f3077; }
-button:disabled { opacity: 0.6; cursor: default; }
+button:hover { background: #efece4; }
+button.primary { background: var(--ink); color: var(--bg); }
+button.primary:hover { background: #33312c; }
+button:disabled { opacity: 0.5; cursor: default; }
 
-a { color: var(--accent); }
+a { color: var(--ink); text-underline-offset: 2px; }
 
 .pill {
   display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
   font-weight: 600;
 }
-.pill.blocked { background: var(--red-bg); color: var(--red); }
-.pill.clear { background: var(--green-bg); color: var(--green); }
-.pill.setup { background: var(--amber-bg); color: var(--amber); }
+.pill.blocked { color: var(--red); }
+.pill.clear { color: var(--green); }
+.pill.setup { color: var(--amber); }
 
-.items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.item {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-.item-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tag { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 5px; }
-.tag.due { background: var(--amber-bg); color: var(--amber); }
-.tag.urgent { background: var(--red-bg); color: var(--red); }
-.tag.ann { background: var(--blue-bg); color: var(--blue); }
-.tag.mail { background: #efeaf8; color: var(--accent); }
+/* Items are rows split by thin rules, not cards. */
+.items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.item { padding: 10px 0 11px; border-bottom: 1px solid var(--line); }
+.item-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.tag { font-weight: 600; }
+.tag.due { color: var(--amber); }
+.tag.urgent { color: var(--red); }
+.tag.ann { color: var(--blue); }
+.tag.mail { color: var(--muted); }
 .meta { color: var(--muted); font-size: 12.5px; }
-.title { margin-top: 4px; font-weight: 560; }
-.open, .hint { display: inline-block; margin-top: 4px; font-size: 12.5px; }
+.title { margin-top: 2px; font-family: var(--serif); font-size: 15.5px; line-height: 1.35; }
+.open, .hint { display: inline-block; margin-top: 3px; font-size: 12.5px; }
 .hint { color: var(--muted); }
-.open { text-decoration: none; }
-.open:hover { text-decoration: underline; }
-.more { color: var(--muted); font-size: 12.5px; padding-left: 4px; }
+.open { color: var(--muted); }
+.open:hover { color: var(--ink); }
+.more { color: var(--muted); font-size: 12.5px; padding-top: 8px; }
 
-.foot { color: var(--muted); font-size: 12.5px; }
+.foot { color: var(--muted); font-size: 12px; }
 .error { color: var(--red); font-size: 12.5px; }
 .hidden { display: none !important; }

@@ -13,9 +13,9 @@ function render(state) {
   } else {
     const status = state.status || { blocked: false, items: [] };
     pill.className = 'pill ' + (status.blocked ? 'blocked' : 'clear');
-    pill.textContent = status.blocked ? 'YouTube, X and Instagram blocked' : 'Clear';
+    pill.textContent = status.blocked ? 'Blocked' : 'Clear';
     $('summary').textContent = status.blocked
-      ? 'Handle these and the sites open again.'
+      ? 'YouTube, X and Instagram are blocked. Handle these and they open again.'
       : 'Everything on your list is handled.';
     if (status.freeAfter) {
       pill.textContent = 'Free time';
