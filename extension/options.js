@@ -11,6 +11,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings']).then(({ hubUrl, apiKe
   $('ignoreSenders').value = s.ignoreSenders.join(', ');
   $('dailyApplications').value = String(s.dailyApplications);
   $('linkedin').checked = s.linkedin;
+  $('freeAfter').value = s.freeAfter;
 });
 
 function show(text, ok) {
@@ -44,6 +45,7 @@ $('save').addEventListener('click', async () => {
     dailyApplications: daily,
     linkedin: $('linkedin').checked,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    freeAfter: $('freeAfter').value,
   });
   $('save').disabled = true;
   show('Testing…', true);
@@ -54,5 +56,6 @@ $('save').addEventListener('click', async () => {
   const problems = [state.settingsError, state.canvasError, state.linkedinError].filter(Boolean);
   if (problems.length) return show('Saved, but: ' + problems.join(' '), false);
   const s = state.status;
+  if (s.freeAfter) return show('Working. It is free time now, so nothing is blocked until midnight.', true);
   show(s.blocked ? 'Working. ' + s.items.length + ' item(s) need attention, so YouTube, X and Instagram are blocked.' : 'Working. You are clear right now.', true);
 });

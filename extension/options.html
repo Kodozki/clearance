@@ -16,6 +16,10 @@
       border: 1px solid var(--line); background: var(--card); color: var(--ink);
     }
     input[type=number] { width: 90px; }
+    input[type=time] {
+      font: inherit; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    }
     input:focus { outline: 2px solid #cbc2ea; border-color: var(--accent); }
     label.check { display: flex; gap: 10px; align-items: center; font-weight: 600; }
     .row { display: flex; gap: 10px; align-items: center; margin-top: 28px; }
@@ -51,6 +55,11 @@
     <p class="hint">Counted from "thanks for applying" emails in the hub's Gmail since midnight. 0 turns this off.</p>
     <label class="check"><input type="checkbox" id="linkedin"> Block until LinkedIn messages are answered</label>
     <p class="hint">Uses your LinkedIn login in Chrome. Counts conversations from the last week where the other person wrote last. Reply or archive to clear one.</p>
+
+    <h2>Free time</h2>
+    <label for="freeAfter">Stop blocking after</label>
+    <input type="time" id="freeAfter">
+    <p class="hint">From this time until midnight nothing blocks, even if your list is not done. Leave it empty to block all day.</p>
 
     <div class="row">
       <button class="primary" id="save">Save and test</button>

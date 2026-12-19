@@ -48,6 +48,7 @@ const DEFAULT_SETTINGS = {
   dailyApplications: 0, // applications to send each day. 0 turns this off.
   linkedin: false, // block until LinkedIn messages are answered
   timeZone: 'America/Los_Angeles', // when "today" starts
+  freeAfter: '', // like "22:00". From then until midnight nothing blocks. Empty means never.
 };
 
 // Senders that never block, for everyone. A word like "noreply" matches any
@@ -104,7 +105,29 @@ function cleanSettings_(raw) {
   if (Number.isInteger(n) && n >= 0 && n <= 20) out.dailyApplications = n;
   if (typeof raw.linkedin === 'boolean') out.linkedin = raw.linkedin;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
   return out;
+}
+
+/**
+ * From the free time until midnight nothing blocks. The list stays so you
+ * can still see it. Checked when the status is read, so it starts and ends
+ * on time instead of waiting for the next check.
+ */
+function withFreeTime_(status, s, now) {
+  if (!status || !s.freeAfter) return status;
+  if (Utilities.formatDate(now, s.timeZone, 'HH:mm') < s.freeAfter) return status;
+  const out = JSON.parse(JSON.stringify(status));
+  out.blocked = false;
+  out.freeAfter = s.freeAfter;
+  return out;
+}
+
+/** "22:00" -> "10 PM", "21:30" -> "9:30 PM". */
+function clockLabel_(hhmm) {
+  const h = Number(hhmm.slice(0, 2));
+  const m = hhmm.slice(3);
+  return ((h % 12) || 12) + (m === '00' ? '' : ':' + m) + (h < 12 ? ' AM' : ' PM');
 }
 
 function settings_(props) {
@@ -140,6 +163,7 @@ function doGet(e) {
   if (!status || !personal || (p.refresh === '1' && age > CONFIG.minRefreshSeconds * 1000)) {
     status = refresh();
   }
+  status = withFreeTime_(status, settings_(props), new Date());
   if (p.format === 'text') {
     return ContentService.createTextOutput(toText_(status, new Date()))
       .setMimeType(ContentService.MimeType.TEXT);
@@ -570,6 +594,7 @@ function readSchoolReport_(props, now, errors) {
 /* ---------- text for the iPhone Shortcut ---------- */
 
 function toText_(status, now) {
+  if (status.freeAfter) return 'Clear: free time after ' + clockLabel_(status.freeAfter) + '. Go ahead.';
   if (!status.blocked) return "Clear: you're caught up. Go ahead.";
   const lines = status.items.slice(0, 3).map(function (i) { return describe_(i, now); });
   const more = (status.total || status.items.length) - lines.length;

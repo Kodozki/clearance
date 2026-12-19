@@ -1,3 +1,4 @@
+import { clockLabel } from './lib.js';
 import { getState, refreshState, onStateChange, renderItems, ago, isTesting } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +26,9 @@ function render(state) {
       $('lead').textContent = 'This site opens again once each item below is handled. It checks again every time you open it.';
     }
     renderItems($('items'), items);
+  } else if (status.freeAfter) {
+    $('clear-title').textContent = 'Free time';
+    $('clear-lead').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at midnight.';
   } else if (!state.configured) {
     $('clear-title').textContent = 'Not blocked';
     $('clear-lead').textContent = 'Real blocking starts once the hub is set up in Settings.';

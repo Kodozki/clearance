@@ -1,3 +1,4 @@
+import { clockLabel } from './lib.js';
 import { getState, refreshState, onStateChange, renderItems, ago, openOptions, startTestBlock, isTesting } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,6 +17,10 @@ function render(state) {
     $('summary').textContent = status.blocked
       ? 'Handle these and the sites open again.'
       : 'Everything on your list is handled.';
+    if (status.freeAfter) {
+      pill.textContent = 'Free time';
+      $('summary').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at midnight.';
+    }
     renderItems($('items'), status.items || [], 4);
   }
   if (isTesting(state)) {
