@@ -34,6 +34,8 @@ Your data stays in your own Google account. The scripts use the read-only Gmail 
 
 ## Setup (about 15 minutes)
 
+Download `clearance.zip` from the [latest release](https://github.com/Kodozki/clearance/releases/latest) and unzip it. Everything below refers to files in that folder.
+
 ### 1. Hub (your Google account)
 
 Use the Google account whose Gmail gets your application confirmations, and your school mail if it's forwarded there.
