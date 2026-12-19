@@ -21,7 +21,7 @@ function demoState() {
   return {
     configured: true,
     testUntil: mode === 'test' ? now + 60000 : undefined,
-    status: { blocked: items.length > 0, items, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
+    status: { blocked: items.length > 0, items, streak: { current: mode === 'clear' ? 5 : 4, best: 9, doneToday: mode === 'clear' }, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
     lastOkAt: now - 4 * 60000,
     lastError: null,
   };
@@ -55,6 +55,25 @@ export function onStateChange(fn) {
 
 export function openOptions() {
   if (HAS_CHROME) chrome.runtime.openOptionsPage();
+}
+
+/** The streak as a short label and a sentence, or null before the hub has sent one. */
+export function streakText(streak) {
+  if (!streak) return null;
+  const n = streak.current || 0;
+  const best = streak.best > n ? ' Best: ' + streak.best + '.' : '';
+  if (!n) return { label: 'No streak', note: "Clear today's list to start one." + best };
+  const label = n + '-day streak';
+  if (streak.doneToday) return { label, note: 'Today counts.' + best };
+  return { label, note: "Clear today's list to make it " + (n + 1) + '.' + best };
+}
+
+/** Fills a streak line: label in caps, then the sentence. Empty when there is nothing to show. */
+export function renderStreak(node, streak) {
+  const t = streakText(streak);
+  node.replaceChildren();
+  if (!t) return;
+  node.append(el('span', 'label', t.label), document.createTextNode(' ' + t.note));
 }
 
 export function ago(ms) {

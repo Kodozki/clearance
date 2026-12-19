@@ -1,5 +1,5 @@
 import { clockLabel } from './lib.js';
-import { getState, refreshState, onStateChange, renderItems, ago, isTesting } from './ui.js';
+import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, isTesting } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,6 +33,7 @@ function render(state) {
     $('clear-title').textContent = 'Not blocked';
     $('clear-lead').textContent = 'Real blocking starts once the hub is set up in Settings.';
   }
+  renderStreak($('streak'), state.configured ? status.streak : null);
   $('checked').textContent = state.configured ? 'Last checked ' + ago(state.lastOkAt) : '';
   const problems = [];
   if (state.lastError) problems.push('Could not reach the hub: ' + state.lastError);

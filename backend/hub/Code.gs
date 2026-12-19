@@ -163,7 +163,9 @@ function doGet(e) {
   if (!status || !personal || (p.refresh === '1' && age > CONFIG.minRefreshSeconds * 1000)) {
     status = refresh();
   }
-  status = withFreeTime_(status, settings_(props), new Date());
+  const s = settings_(props);
+  if (status) status.streak = streakView_(readJson_(props, 'STREAK'), new Date(), s);
+  status = withFreeTime_(status, s, new Date());
   if (p.format === 'text') {
     return ContentService.createTextOutput(toText_(status, new Date()))
       .setMimeType(ContentService.MimeType.TEXT);
@@ -336,8 +338,42 @@ function compose_(props, now) {
   const linkedin = s.linkedin ? readLinkedinReport_(props, now, errors) : [];
   const status = buildStatus_(due.concat(quota, linkedin, ann, personal.items || [], school), now.toISOString(), errors);
   status.applied = { count: appliedToday_(personal.applied, now, s), goal: s.dailyApplications };
+  status.streak = streakView_(updateStreak_(props, status, now, s), now, s);
   props.setProperty('STATUS', JSON.stringify(status));
   return status;
+}
+
+/* ---------- streak ---------- */
+
+/**
+ * A day counts once your whole list is clear at some point that day. Free
+ * time does not count, since the real list is checked here, before free time
+ * is applied. Missing a day starts the streak over.
+ */
+function updateStreak_(props, status, now, s) {
+  const st = readJson_(props, 'STREAK') || { current: 0, best: 0, lastDay: '' };
+  const today = dayKey_(now, s);
+  if (status.blocked || st.lastDay === today) return st;
+  st.current = st.lastDay === prevDay_(today) ? (st.current || 0) + 1 : 1;
+  st.best = Math.max(st.best || 0, st.current);
+  st.lastDay = today;
+  props.setProperty('STREAK', JSON.stringify(st));
+  return st;
+}
+
+/** What to show: the streak is still alive if you cleared today or yesterday. */
+function streakView_(st, now, s) {
+  st = st || { current: 0, best: 0, lastDay: '' };
+  const today = dayKey_(now, s);
+  const alive = st.lastDay === today || st.lastDay === prevDay_(today);
+  return { current: alive ? st.current || 0 : 0, best: st.best || 0, doneToday: st.lastDay === today };
+}
+
+/** "2026-03-09" -> "2026-03-08". Works on the date itself, so clock changes can't skip a day. */
+function prevDay_(key) {
+  const d = new Date(key + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
 /** One "send N more" item until today's goal is met. */
@@ -594,8 +630,10 @@ function readSchoolReport_(props, now, errors) {
 /* ---------- text for the iPhone Shortcut ---------- */
 
 function toText_(status, now) {
-  if (status.freeAfter) return 'Clear: free time after ' + clockLabel_(status.freeAfter) + '. Go ahead.';
-  if (!status.blocked) return "Clear: you're caught up. Go ahead.";
+  const n = status.streak ? status.streak.current : 0;
+  const streak = n > 0 ? ' Streak: ' + n + (n === 1 ? ' day.' : ' days.') : '';
+  if (status.freeAfter) return 'Clear: free time after ' + clockLabel_(status.freeAfter) + '. Go ahead.' + streak;
+  if (!status.blocked) return "Clear: you're caught up. Go ahead." + streak;
   const lines = status.items.slice(0, 3).map(function (i) { return describe_(i, now); });
   const more = (status.total || status.items.length) - lines.length;
   return 'Blocked: ' + lines.join('. ') + (more > 0 ? '. Plus ' + more + ' more.' : '.');

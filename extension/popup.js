@@ -1,5 +1,5 @@
 import { clockLabel } from './lib.js';
-import { getState, refreshState, onStateChange, renderItems, ago, openOptions, startTestBlock, isTesting } from './ui.js';
+import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, openOptions, startTestBlock, isTesting } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,6 +23,7 @@ function render(state) {
     }
     renderItems($('items'), status.items || [], 4);
   }
+  renderStreak($('streak'), state.configured ? (state.status || {}).streak : null);
   if (isTesting(state)) {
     pill.className = 'pill blocked';
     pill.textContent = 'Test block on';

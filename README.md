@@ -15,6 +15,8 @@ You choose which of these to turn on in the extension's settings.
 
 If nothing you turned on needs attention, the sites are open.
 
+**Streak:** each day you clear your whole list counts toward a streak, shown in the popup, on the blocked page and in the iPhone notification. Free time doesn't count, and missing a day starts it over.
+
 You can also pick a **free time**, like 10 PM. From then until midnight nothing blocks, even if your list isn't done, and blocking starts again the next day.
 
 ## How it works

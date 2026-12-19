@@ -564,3 +564,53 @@ test('after the free time nothing blocks, but the list stays', () => {
   const bad = post(env, { key: 'secret', source: 'settings', settings: { freeAfter: '25:00' } });
   assert.strictEqual(bad.settings.freeAfter, '');
 });
+
+test('streak: a clear day adds one, a missed day starts over, a blocked day changes nothing', () => {
+  const env = makeEnv({ gmail: [], noLinkedin: true, props: { CANVAS_TOKEN: undefined }, settings: { canvasUrl: '', linkedin: false } });
+  const today = env.run('dayKey_(new Date(), settings_())');
+  const yesterday = env.run('prevDay_("' + today + '")');
+  const clear = () => post(env, { key: 'secret', items: [] });
+  const streak = () => JSON.parse(env.store.STREAK);
+
+  clear();
+  assert.deepStrictEqual(streak(), { current: 1, best: 1, lastDay: today }, 'first clear day starts a streak');
+  clear();
+  assert.strictEqual(streak().current, 1, 'clearing again the same day counts once');
+
+  env.store.STREAK = JSON.stringify({ current: 4, best: 4, lastDay: yesterday });
+  clear();
+  assert.deepStrictEqual(streak(), { current: 5, best: 5, lastDay: today }, 'cleared yesterday too, so it grows');
+  const text = env.run('doGet({ parameter: { key: "secret", format: "text" } })').text;
+  assert.strictEqual(text, "Clear: you're caught up. Go ahead. Streak: 5 days.");
+
+  env.store.STREAK = JSON.stringify({ current: 7, best: 9, lastDay: '2020-01-01' });
+  clear();
+  assert.deepStrictEqual(streak(), { current: 1, best: 9, lastDay: today }, 'a missed day starts over but keeps the best');
+
+  // blocked today: nothing saved, but yesterday's streak is still shown as alive
+  env.store.STREAK = JSON.stringify({ current: 3, best: 3, lastDay: yesterday });
+  post(env, { key: 'secret', items: [{ title: 'Unread', from: 'Prof', url: 'https://mail.google.com/x' }] });
+  assert.strictEqual(streak().lastDay, yesterday);
+  const s = JSON.parse(env.run('doGet({ parameter: { key: "secret" } })').text);
+  assert.strictEqual(s.blocked, true);
+  assert.deepStrictEqual(s.streak, { current: 3, best: 3, doneToday: false });
+
+  // two days ago: gone
+  env.store.STREAK = JSON.stringify({ current: 3, best: 3, lastDay: env.run('prevDay_("' + yesterday + '")') });
+  assert.deepStrictEqual(JSON.parse(env.run('doGet({ parameter: { key: "secret" } })').text).streak, { current: 0, best: 3, doneToday: false });
+});
+
+test('streak days step back by date, not by 24 hours', () => {
+  const env = makeEnv();
+  assert.strictEqual(env.run('prevDay_("2026-03-09")'), '2026-03-08');
+  assert.strictEqual(env.run('prevDay_("2027-01-01")'), '2026-12-31');
+  assert.strictEqual(env.run('prevDay_("2028-03-01")'), '2028-02-29');
+});
+
+test('streak text in the extension', async () => {
+  const { streakText } = await import('../extension/ui.js');
+  assert.strictEqual(streakText(undefined), null);
+  assert.deepStrictEqual(streakText({ current: 0, best: 0 }), { label: 'No streak', note: "Clear today's list to start one." });
+  assert.deepStrictEqual(streakText({ current: 4, best: 9, doneToday: false }), { label: '4-day streak', note: "Clear today's list to make it 5. Best: 9." });
+  assert.deepStrictEqual(streakText({ current: 1, best: 1, doneToday: true }), { label: '1-day streak', note: 'Today counts.' });
+});
