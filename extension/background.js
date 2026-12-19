@@ -1,0 +1,213 @@
+// Clearance background worker.
+// Every 5 minutes it reads Canvas and LinkedIn through your normal logins
+// (whichever are turned on in settings), sends what it found to the hub, then
+// asks the hub whether there is work to attend to and turns the redirect rule
+// for YouTube, X and Instagram on or off.
+
+import {
+  RULE_ID, blockRule, hubRequestUrl, canvasItems, canvasPaths, COUNT_ANNOUNCEMENTS,
+  LINKEDIN_BASE, profileUrn, linkedinConversationsPath, conversationList, linkedinItems,
+  cleanSettings, LEGACY_SETTINGS,
+} from './lib.js';
+
+const POLL_MINUTES = 5;
+export const TEST_MS = 60 * 1000;
+
+/** Turns the block on for one minute so you can see it work before setup. */
+export async function startTest() {
+  const testUntil = Date.now() + TEST_MS;
+  await chrome.storage.local.set({ testUntil });
+  await applyBlock(true, 1);
+  chrome.alarms.create('test-end', { when: testUntil });
+  return chrome.storage.local.get(null);
+}
+
+export async function endTest() {
+  await chrome.storage.local.remove('testUntil');
+  return poll(false);
+}
+
+/** Blocks if the hub says so or a test is running. */
+async function setBlock(blocked, count) {
+  const { testUntil } = await chrome.storage.local.get(['testUntil']);
+  const testing = !!testUntil && testUntil > Date.now();
+  await applyBlock(blocked || testing, testing && !blocked ? 1 : count);
+}
+
+export async function applyBlock(blocked, count) {
+  await chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: [RULE_ID],
+    addRules: blocked ? [blockRule(chrome.runtime.getURL('blocked.html'))] : [],
+  });
+  await chrome.action.setBadgeBackgroundColor({ color: '#B3261E' });
+  await chrome.action.setBadgeText({ text: blocked ? String(Math.min(count || 1, 99)) : '' });
+}
+
+async function canvasGet(base, path) {
+  const res = await fetch(base + path, { credentials: 'include', headers: { Accept: 'application/json' } });
+  const signedOut = new Error('Sign in to Canvas in Chrome so Clearance can see your work.');
+  if (res.status === 401 || !res.url.startsWith(base)) throw signedOut;
+  if (!res.ok) throw new Error('Canvas returned ' + res.status);
+  const text = await res.text();
+  try {
+    return JSON.parse(text.replace(/^while\(1\);/, ''));
+  } catch (err) {
+    throw signedOut;
+  }
+}
+
+/** Reads Canvas as you and sends the result to the hub. */
+export async function reportCanvas(hubUrl, apiKey, base, now = new Date()) {
+  const allowed = await chrome.permissions.contains({ origins: [base + '/*'] });
+  if (!allowed) throw new Error('Open Clearance settings and click Save to let it read Canvas.');
+  const first = canvasPaths(now, []);
+  const courses = await canvasGet(base, first.courses);
+  const planner = await canvasGet(base, first.planner);
+  const ids = courses.filter((c) => c && c.id).map((c) => c.id);
+  const annPath = COUNT_ANNOUNCEMENTS ? canvasPaths(now, ids).announcements : null;
+  const announcements = annPath ? await canvasGet(base, annPath) : [];
+  const items = canvasItems(courses, planner, announcements, base);
+  await sendReport(hubUrl, apiKey, 'canvas', { items });
+  return items.length;
+}
+
+// text/plain keeps this a simple request; the hub parses the JSON itself.
+async function sendReport(hubUrl, apiKey, source, fields) {
+  const res = await fetch(hubUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ key: apiKey, source, ...fields }),
+    redirect: 'follow',
+  });
+  const reply = await res.json();
+  if (!reply.ok) throw new Error(reply.error === 'unauthorized' ? 'The hub rejected the API key.' : 'The hub did not take the ' + source + ' report.');
+  return reply;
+}
+
+/** Sends your settings to the hub when they changed since the last time. */
+async function syncSettings(hubUrl, apiKey, settings) {
+  const { settingsSynced } = await chrome.storage.local.get(['settingsSynced']);
+  const wanted = JSON.stringify({ hubUrl, settings });
+  if (settingsSynced === wanted) return;
+  await sendReport(hubUrl, apiKey, 'settings', { settings });
+  await chrome.storage.local.set({ settingsSynced: wanted });
+}
+
+async function linkedinGet(path, csrf, accept) {
+  const signedOut = new Error('Sign in to LinkedIn in Chrome so Clearance can see your messages.');
+  const res = await fetch(LINKEDIN_BASE + path, {
+    credentials: 'include',
+    headers: { 'csrf-token': csrf, 'x-restli-protocol-version': '2.0.0', accept },
+  });
+  if (res.status === 401 || res.status === 403 || !res.url.startsWith(LINKEDIN_BASE)) throw signedOut;
+  if (!res.ok) throw new Error('LinkedIn returned ' + res.status);
+  return res.json();
+}
+
+/** Reads your LinkedIn inbox as you and sends who is waiting on a reply. */
+export async function reportLinkedin(hubUrl, apiKey, now = new Date()) {
+  const cookie = await chrome.cookies.get({ url: LINKEDIN_BASE, name: 'JSESSIONID' });
+  if (!cookie || !cookie.value) throw new Error('Sign in to LinkedIn in Chrome so Clearance can see your messages.');
+  const csrf = cookie.value.replace(/"/g, '');
+  const me = profileUrn(await linkedinGet('/voyager/api/me', csrf, 'application/vnd.linkedin.normalized+json+2.1'));
+  if (!me) throw new Error('Sign in to LinkedIn in Chrome so Clearance can see your messages.');
+  const list = conversationList(await linkedinGet(linkedinConversationsPath(me), csrf, 'application/graphql'));
+  if (!list) throw new Error('LinkedIn changed its site, so the LinkedIn check needs an update.');
+  const items = linkedinItems(me, list, now);
+  await sendReport(hubUrl, apiKey, 'linkedin', { items });
+  return items.length;
+}
+
+/** Asks the hub for the status, saves it and updates the block. */
+export async function poll(refresh = false) {
+  const stored = await chrome.storage.local.get(['hubUrl', 'apiKey', 'settings']);
+  const { hubUrl, apiKey } = stored;
+  if (!hubUrl || !apiKey) {
+    await chrome.storage.local.set({ configured: false });
+    await setBlock(false);
+    return chrome.storage.local.get(null);
+  }
+  const settings = cleanSettings(stored.settings);
+  // Settings first, so the hub checks the right things. Then Canvas and
+  // LinkedIn, so the status below already includes them. A problem with one
+  // (like being signed out) is shown but does not stop the rest.
+  try {
+    await syncSettings(hubUrl, apiKey, settings);
+    await chrome.storage.local.set({ settingsError: null });
+  } catch (err) {
+    await chrome.storage.local.set({ settingsError: String((err && err.message) || err) });
+  }
+  if (settings.canvasUrl) {
+    try {
+      await reportCanvas(hubUrl, apiKey, settings.canvasUrl);
+      await chrome.storage.local.set({ canvasError: null, canvasOkAt: Date.now() });
+    } catch (err) {
+      await chrome.storage.local.set({ canvasError: String((err && err.message) || err) });
+    }
+  } else {
+    await chrome.storage.local.set({ canvasError: null });
+  }
+  if (settings.linkedin) {
+    try {
+      await reportLinkedin(hubUrl, apiKey);
+      await chrome.storage.local.set({ linkedinError: null, linkedinOkAt: Date.now() });
+    } catch (err) {
+      await chrome.storage.local.set({ linkedinError: String((err && err.message) || err) });
+    }
+  } else {
+    await chrome.storage.local.set({ linkedinError: null });
+  }
+  try {
+    const res = await fetch(hubRequestUrl(hubUrl, apiKey, refresh), { cache: 'no-store', redirect: 'follow' });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error === 'unauthorized' ? 'The hub rejected the API key.' : data.error);
+    if (typeof data.blocked !== 'boolean') throw new Error('The hub sent something unexpected.');
+    await chrome.storage.local.set({ configured: true, status: data, lastOkAt: Date.now(), lastError: null });
+    await setBlock(data.blocked, data.items && data.items.length);
+  } catch (err) {
+    // Keep the last known block state. Going offline should not unblock.
+    await chrome.storage.local.set({ configured: true, lastError: String((err && err.message) || err) });
+  }
+  return chrome.storage.local.get(null);
+}
+
+function startTimer() {
+  chrome.alarms.create('poll', { periodInMinutes: POLL_MINUTES });
+}
+
+if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
+  chrome.runtime.onInstalled.addListener(async (details) => {
+    startTimer();
+    if (details.reason === 'update') {
+      const { hubUrl, settings } = await chrome.storage.local.get(['hubUrl', 'settings']);
+      if (hubUrl && !settings) {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        await chrome.storage.local.set({ settings: cleanSettings({ ...LEGACY_SETTINGS, timeZone }) });
+      }
+    }
+    poll(true);
+    if (details.reason === 'install') chrome.runtime.openOptionsPage();
+  });
+  chrome.runtime.onStartup.addListener(() => {
+    startTimer();
+    poll(false);
+  });
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === 'poll') poll(false);
+    if (alarm.name === 'test-end') endTest();
+  });
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg && msg.type === 'refresh') {
+      poll(true).then(sendResponse);
+      return true;
+    }
+    if (msg && msg.type === 'test-block') {
+      startTest().then(sendResponse);
+      return true;
+    }
+    return false;
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.hubUrl || changes.apiKey || changes.settings)) poll(true);
+  });
+}

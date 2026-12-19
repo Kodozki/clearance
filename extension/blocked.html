@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blocked for now · Clearance</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    main { max-width: 560px; margin: 0 auto; padding: 64px 24px 48px; }
+    .site { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+    h1 { font-size: 28px; line-height: 1.2; }
+    .lead { color: var(--muted); margin: 8px 0 24px; }
+    .row { display: flex; align-items: center; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+    .clear-box {
+      background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+      padding: 20px; margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="site" id="site"></div>
+
+    <section id="blocked">
+      <h1 id="heading">Finish these first</h1>
+      <p class="lead" id="lead">This site opens again once each item below is handled. Submit the work or mark it done in Canvas, and open the announcements and emails.</p>
+      <ul class="items" id="items"></ul>
+      <div class="row">
+        <button class="primary" id="check">Check again</button>
+        <span class="foot" id="checked"></span>
+      </div>
+      <p class="error hidden" id="error"></p>
+    </section>
+
+    <section id="clear" class="hidden">
+      <div class="clear-box">
+        <span class="pill clear">Clear</span>
+        <h1 style="margin-top:10px" id="clear-title">Nothing left to attend to</h1>
+        <p class="lead" style="margin-bottom:16px" id="clear-lead">Canvas and your school mail are caught up.</p>
+        <button class="primary" id="continue">Continue</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="blocked.js"></script>
+</body>
+</html>

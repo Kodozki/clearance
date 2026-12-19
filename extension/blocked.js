@@ -1,0 +1,77 @@
+import { getState, refreshState, onStateChange, renderItems, ago, isTesting } from './ui.js';
+
+const $ = (id) => document.getElementById(id);
+
+// The block rule puts the page you tried to open in the hash.
+const original = location.hash.slice(1);
+const safeOriginal = /^https:\/\/([a-z0-9-]+\.)*(youtube\.com|x\.com|twitter\.com|instagram\.com)([/?#]|$)/i.test(original) ? original : '';
+const siteName = safeOriginal ? new URL(safeOriginal).hostname.replace(/^www\./, '') : '';
+
+function render(state) {
+  const status = state.status || { blocked: false, items: [] };
+  const testing = isTesting(state);
+  const blocked = status.blocked || testing;
+  $('blocked').classList.toggle('hidden', !blocked);
+  $('clear').classList.toggle('hidden', blocked);
+  $('site').textContent = siteName ? siteName + (blocked ? ' is blocked for now' : ' is open again') : '';
+  if (blocked) {
+    const items = status.blocked ? status.items : [];
+    const n = items.length;
+    if (testing && !n) {
+      $('heading').textContent = 'Test block';
+      $('lead').textContent = "This is what you'll see while Canvas work or school email needs you. The test ends on its own in about a minute.";
+    } else {
+      $('heading').textContent = n === 1 ? 'Finish this first' : 'Finish these ' + n + ' first';
+      $('lead').textContent = 'This site opens again once each item below is handled. It checks again every time you open it.';
+    }
+    renderItems($('items'), items);
+  } else if (!state.configured) {
+    $('clear-title').textContent = 'Not blocked';
+    $('clear-lead').textContent = 'Real blocking starts once the hub is set up in Settings.';
+  }
+  $('checked').textContent = state.configured ? 'Last checked ' + ago(state.lastOkAt) : '';
+  const problems = [];
+  if (state.lastError) problems.push('Could not reach the hub: ' + state.lastError);
+  if (state.configured && state.canvasError) problems.push(state.canvasError);
+  if (state.configured && state.linkedinError) problems.push(state.linkedinError);
+  if (state.configured && state.settingsError) problems.push('Settings did not reach the hub: ' + state.settingsError);
+  $('error').textContent = problems.join(' ');
+  $('error').classList.toggle('hidden', !problems.length);
+}
+
+// A fresh check, so finishing something unlocks right away instead of at
+// the next 5 minute timer.
+async function checkNow() {
+  const btn = $('check');
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+  try {
+    const state = await refreshState();
+    render(state);
+    return state;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Check again';
+  }
+}
+
+$('check').addEventListener('click', checkNow);
+
+$('continue').addEventListener('click', () => {
+  location.href = safeOriginal || 'https://www.youtube.com/';
+});
+
+// Check as soon as the page opens. If everything is done, go on to the
+// site you were opening.
+const RECENT_MS = 20 * 1000;
+getState().then(async (state) => {
+  render(state);
+  if (!state.configured || isTesting(state)) return;
+  const fresh = state.lastOkAt && Date.now() - state.lastOkAt < RECENT_MS;
+  const after = fresh ? state : await checkNow();
+  const clear = after && after.status && !after.status.blocked && !isTesting(after);
+  if (clear && safeOriginal) location.replace(safeOriginal);
+});
+onStateChange(() => getState().then(render));
+// The test ends on a timer, so re-check the page every few seconds.
+setInterval(() => getState().then(render), 5000);

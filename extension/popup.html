@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Clearance</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    body { width: 340px; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px; }
+    h2 { font-size: 16px; }
+    .body { padding: 0 14px 14px; }
+    .summary { color: var(--muted); margin: 0 0 10px; }
+    .actions { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+    .linkish { background: none; border: none; padding: 0; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h2>Clearance</h2>
+    <span class="pill" id="pill"></span>
+  </header>
+  <div class="body">
+    <p class="summary" id="summary"></p>
+    <ul class="items" id="items"></ul>
+    <p class="error hidden" id="error"></p>
+    <div class="actions">
+      <span class="foot" id="checked"></span>
+      <button id="check">Check now</button>
+    </div>
+    <div class="actions">
+      <button class="linkish" id="settings">Settings</button>
+      <button class="linkish" id="test">Test block (1 min)</button>
+    </div>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

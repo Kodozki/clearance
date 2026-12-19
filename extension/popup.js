@@ -1,0 +1,50 @@
+import { getState, refreshState, onStateChange, renderItems, ago, openOptions, startTestBlock, isTesting } from './ui.js';
+
+const $ = (id) => document.getElementById(id);
+
+function render(state) {
+  const pill = $('pill');
+  if (!state.configured) {
+    pill.className = 'pill setup';
+    pill.textContent = 'Not set up';
+    $('summary').textContent = 'Add your hub URL and API key in Settings to start.';
+    $('items').replaceChildren();
+  } else {
+    const status = state.status || { blocked: false, items: [] };
+    pill.className = 'pill ' + (status.blocked ? 'blocked' : 'clear');
+    pill.textContent = status.blocked ? 'YouTube, X and Instagram blocked' : 'Clear';
+    $('summary').textContent = status.blocked
+      ? 'Handle these and the sites open again.'
+      : 'Everything on your list is handled.';
+    renderItems($('items'), status.items || [], 4);
+  }
+  if (isTesting(state)) {
+    pill.className = 'pill blocked';
+    pill.textContent = 'Test block on';
+    $('summary').textContent = 'Try opening x.com, youtube.com or instagram.com. The test ends in about a minute.';
+  }
+  $('checked').textContent = state.configured ? 'Checked ' + ago(state.lastOkAt) : '';
+  const problems = [];
+  if (state.lastError) problems.push('Could not reach the hub: ' + state.lastError);
+  if (state.configured && state.canvasError) problems.push(state.canvasError);
+  if (state.configured && state.linkedinError) problems.push(state.linkedinError);
+  if (state.configured && state.settingsError) problems.push('Settings did not reach the hub: ' + state.settingsError);
+  $('error').textContent = problems.join(' ');
+  $('error').classList.toggle('hidden', !problems.length);
+}
+
+$('check').addEventListener('click', async () => {
+  $('check').disabled = true;
+  $('check').textContent = 'Checking…';
+  try {
+    render(await refreshState());
+  } finally {
+    $('check').disabled = false;
+    $('check').textContent = 'Check now';
+  }
+});
+$('settings').addEventListener('click', openOptions);
+$('test').addEventListener('click', async () => render(await startTestBlock()));
+
+getState().then(render);
+onStateChange(() => getState().then(render));

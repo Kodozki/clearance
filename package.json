@@ -1,0 +1,9 @@
+{
+  "name": "clearance",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Blocks YouTube, X and Instagram until your schoolwork, job applications and LinkedIn replies are handled.",
+  "scripts": {
+    "test": "node --test tests/*.test.js tests/*.test.mjs"
+  }
+}

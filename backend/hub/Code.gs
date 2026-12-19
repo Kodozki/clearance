@@ -1,0 +1,642 @@
+/**
+ * Clearance hub. Runs as a Google Apps Script web app in your personal
+ * Google account.
+ *
+ * Every 10 minutes it checks this account's Gmail (unread mail from your
+ * school, and today's "thanks for applying" emails) and combines it with
+ * reports sent to it:
+ *   - Canvas work due soon and LinkedIn messages waiting on you, sent by
+ *     the Chrome extension, which reads them through your normal logins
+ *   - a separate school inbox, sent by the optional school script
+ * It saves one answer, blocked or clear, which the Chrome extension and
+ * the iPhone Shortcut read from this web app.
+ *
+ * Your choices (Canvas address, school email domain, daily application
+ * goal, LinkedIn on or off) are set on the Chrome extension's settings
+ * page, which saves them here. Nothing in this file needs editing.
+ *
+ * Script properties (Project Settings > Script properties):
+ *   API_KEY       made by setup(); the extension, Shortcut and school
+ *                 script send it so nobody else can read your status
+ *   CANVAS_TOKEN  optional. Only for schools that allow Canvas tokens.
+ *                 If set, the hub checks Canvas itself.
+ */
+
+const CONFIG = {
+  dueWindowHours: 48,
+  linkedinStaleMinutes: 120,
+  maxLinkedinItems: 15,
+  // Unread Canvas announcements do not block. Set to true to count
+  // announcements from the last 14 days.
+  countAnnouncements: false,
+  announcementLookbackDays: 14,
+  maxEmails: 15,
+  schoolStaleMinutes: 30,
+  canvasStaleMinutes: 120,
+  maxCanvasItems: 25,
+  maxStatusItems: 25,
+  minRefreshSeconds: 60,
+  refreshEveryMinutes: 10,
+};
+
+// Settings each person picks on the extension's settings page. These are
+// the values used until they save that page.
+const DEFAULT_SETTINGS = {
+  canvasUrl: '', // like https://canvas.school.edu. Empty means no Canvas check.
+  schoolDomain: '', // like school.edu. Empty means no school email check.
+  ignoreSenders: [], // more mass-mail senders that should never block
+  dailyApplications: 0, // applications to send each day. 0 turns this off.
+  linkedin: false, // block until LinkedIn messages are answered
+  timeZone: 'America/Los_Angeles', // when "today" starts
+};
+
+// Senders that never block, for everyone. A word like "noreply" matches any
+// address containing it.
+const ALWAYS_IGNORE = ['noreply', 'no-reply', 'donotreply', 'do-not-reply'];
+
+// Confirmation emails that mean "you applied". Rejections that happen to
+// thank you for applying are left out.
+CONFIG.applicationQuery =
+  '-in:sent -from:messaging-digest-noreply@linkedin.com ' +
+  '("thank you for applying" OR "thanks for applying" OR "received your application" OR ' +
+  '"application received" OR "successfully submitted" OR "submitted successfully" OR ' +
+  '"officially applied" OR "has your application" OR "thank you for your application" OR ' +
+  '"your application was sent") ' +
+  '-unfortunately -"not to move forward" -"not be moving forward" -"other candidates" -"not selected" ' +
+  '-subject:reminder -subject:update -subject:"action required" -subject:"next steps" -subject:"create account"';
+
+const DUE_TYPES = ['assignment', 'quiz', 'discussion_topic', 'sub_assignment'];
+
+/* ---------- setup ---------- */
+
+/** Run once from the editor. Makes the API key and the 10 minute timer. */
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('API_KEY')) {
+    props.setProperty('API_KEY', Utilities.getUuid().replace(/-/g, ''));
+  }
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'refresh') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('refresh').timeBased().everyMinutes(CONFIG.refreshEveryMinutes).create();
+  const status = refresh();
+  Logger.log('API_KEY (copy this into the extension and Shortcut): ' + props.getProperty('API_KEY'));
+  Logger.log('First check: ' + JSON.stringify(status, null, 2));
+}
+
+/* ---------- settings ---------- */
+
+/** Keeps only settings that look right, so a bad value cannot break the hub. */
+function cleanSettings_(raw) {
+  raw = raw && typeof raw === 'object' ? raw : {};
+  const out = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  const url = String(raw.canvasUrl || '').trim().replace(/\/+$/, '');
+  if (/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(url)) out.canvasUrl = url.toLowerCase();
+  const domain = String(raw.schoolDomain || '').trim().replace(/^@/, '').toLowerCase();
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) out.schoolDomain = domain;
+  if (Array.isArray(raw.ignoreSenders)) {
+    out.ignoreSenders = raw.ignoreSenders
+      .map(function (x) { return String(x).trim().toLowerCase(); })
+      .filter(function (x) { return /^[a-z0-9.@+_-]{2,80}$/.test(x); })
+      .slice(0, 30);
+  }
+  const n = Number(raw.dailyApplications);
+  if (Number.isInteger(n) && n >= 0 && n <= 20) out.dailyApplications = n;
+  if (typeof raw.linkedin === 'boolean') out.linkedin = raw.linkedin;
+  if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
+  return out;
+}
+
+function settings_(props) {
+  return cleanSettings_(readJson_(props || PropertiesService.getScriptProperties(), 'SETTINGS'));
+}
+
+/** Unread school mail from the last 3 days, or null when no school domain is set. */
+function emailQuery_(s) {
+  if (!s.schoolDomain) return null;
+  return 'is:unread in:inbox newer_than:3d from:' + s.schoolDomain + ' ' +
+    '-category:promotions -category:social ' +
+    ALWAYS_IGNORE.concat(s.ignoreSenders).map(function (x) { return '-from:' + x; }).join(' ');
+}
+
+/* ---------- web endpoints ---------- */
+
+/**
+ * GET ?key=...            -> JSON status
+ * GET ?key=...&refresh=1  -> re-check Gmail (and Canvas, with a token) first
+ * GET ?key=...&format=text -> one line for the iPhone Shortcut,
+ *                            starting with "Blocked:" or "Clear:"
+ * GET ?key=...&settings=1  -> your settings, for the school script
+ */
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  const props = PropertiesService.getScriptProperties();
+  if (!authorized_(p.key, props)) return json_({ error: 'unauthorized' });
+  if (p.settings === '1') return json_({ settings: settings_(props) });
+
+  let status = readJson_(props, 'STATUS');
+  const personal = readJson_(props, 'PERSONAL_REPORT');
+  const age = personal ? Date.now() - Date.parse(personal.checkedAt) : Infinity;
+  if (!status || !personal || (p.refresh === '1' && age > CONFIG.minRefreshSeconds * 1000)) {
+    status = refresh();
+  }
+  if (p.format === 'text') {
+    return ContentService.createTextOutput(toText_(status, new Date()))
+      .setMimeType(ContentService.MimeType.TEXT);
+  }
+  return json_(status);
+}
+
+/**
+ * Reports come in here:
+ *   {key, items}                   from the school script every 5 minutes
+ *   {key, source: 'canvas', items} from the Chrome extension every 5 minutes
+ *   {key, source: 'linkedin', items} from the Chrome extension every 5 minutes
+ *   {key, source: 'settings', settings} from the extension's settings page
+ * Each report is saved on its own, then the status is rebuilt right away so
+ * finishing something unblocks without waiting for the 10 minute timer.
+ */
+function doPost(e) {
+  let body;
+  try {
+    body = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return json_({ error: 'bad json' });
+  }
+  const props = PropertiesService.getScriptProperties();
+  if (!authorized_(body.key, props)) return json_({ error: 'unauthorized' });
+  const list = Array.isArray(body.items) ? body.items : [];
+  const now = new Date();
+
+  let items;
+  if (body.source === 'settings') {
+    const s = cleanSettings_(body.settings);
+    props.setProperty('SETTINGS', JSON.stringify(s));
+    compose_(props, now);
+    return json_({ ok: true, settings: s });
+  }
+  if (body.source === 'canvas') {
+    if (props.getProperty('CANVAS_TOKEN')) return json_({ ok: true, ignored: 'hub checks Canvas itself' });
+    items = cleanCanvasItems_(list);
+    props.setProperty('CANVAS_REPORT', JSON.stringify({ items: items, reportedAt: now.toISOString() }));
+  } else if (body.source === 'linkedin') {
+    items = cleanLinkedinItems_(list);
+    props.setProperty('LINKEDIN_REPORT', JSON.stringify({ items: items, reportedAt: now.toISOString() }));
+  } else {
+    items = cleanSchoolItems_(list);
+    props.setProperty('SCHOOL_REPORT', JSON.stringify({ items: items, reportedAt: now.toISOString() }));
+  }
+  compose_(props, now);
+  return json_({ ok: true, received: items.length });
+}
+
+function cleanSchoolItems_(list) {
+  return list.slice(0, CONFIG.maxEmails).map(function (i) {
+    const url = typeof i.url === 'string' && i.url.indexOf('https://mail.google.com/') === 0 ? i.url : '';
+    return {
+      source: 'gmail-school',
+      kind: 'email',
+      account: 'school',
+      title: clip_(String(i.title || '(no subject)')),
+      from: clip_(String(i.from || ''), 60),
+      at: String(i.at || ''),
+      url: url,
+    };
+  });
+}
+
+function cleanCanvasItems_(list) {
+  const canvasUrl = settings_().canvasUrl;
+  const base = canvasUrl ? canvasUrl + '/' : null;
+  return list
+    .filter(function (i) { return i && (i.kind === 'due' || i.kind === 'announcement'); })
+    .slice(0, CONFIG.maxCanvasItems)
+    .map(function (i) {
+      return {
+        source: i.kind === 'due' ? 'canvas-due' : 'canvas-announcements',
+        kind: i.kind,
+        title: clip_(String(i.title || 'Untitled')),
+        course: clip_(String(i.course || ''), 40),
+        at: String(i.at || ''),
+        url: base && typeof i.url === 'string' && i.url.indexOf(base) === 0 ? i.url : '',
+      };
+    });
+}
+
+function cleanLinkedinItems_(list) {
+  return list
+    .filter(function (i) { return i && typeof i === 'object'; })
+    .slice(0, CONFIG.maxLinkedinItems)
+    .map(function (i) {
+      return {
+        source: 'linkedin',
+        kind: 'linkedin',
+        title: clip_(String(i.title || 'A LinkedIn message')),
+        from: clip_(String(i.from || ''), 60),
+        at: String(i.at || ''),
+        url: typeof i.url === 'string' && i.url.indexOf('https://www.linkedin.com/') === 0 ? i.url : '',
+      };
+    });
+}
+
+/* ---------- the check ---------- */
+
+/** Checks Gmail (and Canvas, with a token), then rebuilds the status. Runs on the timer. */
+function refresh() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) {
+    return readJson_(PropertiesService.getScriptProperties(), 'STATUS');
+  }
+  try {
+    const now = new Date();
+    const props = PropertiesService.getScriptProperties();
+    const s = settings_(props);
+    const errors = [];
+
+    // If a source fails, keep what it said last time instead of
+    // unblocking just because Canvas or Gmail had a hiccup.
+    function collect(source, fn, previous) {
+      try {
+        return fn();
+      } catch (err) {
+        errors.push(source + ': ' + (err && err.message ? err.message : String(err)));
+        return ((previous && previous.items) || []).filter(function (i) { return i.source === source; });
+      }
+    }
+
+    if (s.canvasUrl && props.getProperty('CANVAS_TOKEN')) {
+      const prevCanvas = readJson_(props, 'CANVAS_REPORT');
+      let courses = null;
+      const getCourses = function () {
+        if (!courses) courses = getCourses_();
+        return courses;
+      };
+      const due = collect('canvas-due', function () { return getDueItems_(now, getCourses()); }, prevCanvas);
+      const ann = CONFIG.countAnnouncements
+        ? collect('canvas-announcements', function () { return getAnnouncementItems_(now, getCourses()); }, prevCanvas)
+        : [];
+      props.setProperty('CANVAS_REPORT', JSON.stringify({ items: due.concat(ann), reportedAt: now.toISOString() }));
+    }
+
+    const prevPersonal = readJson_(props, 'PERSONAL_REPORT');
+    const mail = collect('gmail-personal', function () { return searchEmail_('personal', emailQuery_(s)); }, prevPersonal);
+    const day = dayKey_(now, s);
+    let applied;
+    try {
+      applied = s.dailyApplications > 0 ? countApplications_(now, s) : { day: day, count: 0, companies: [] };
+    } catch (err) {
+      errors.push('applications: ' + (err && err.message ? err.message : String(err)));
+      const prev = prevPersonal && prevPersonal.applied;
+      applied = prev && prev.day === day ? prev : { day: day, count: 0, companies: [] };
+    }
+    props.setProperty('PERSONAL_REPORT', JSON.stringify({ items: mail, applied: applied, errors: errors, checkedAt: now.toISOString() }));
+
+    return compose_(props, now);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Combines the saved Canvas, personal mail and school mail reports into one status. */
+function compose_(props, now) {
+  const s = settings_(props);
+  const personal = readJson_(props, 'PERSONAL_REPORT') || { items: [], errors: [] };
+  const errors = (personal.errors || []).slice();
+  const canvas = s.canvasUrl ? readCanvasReport_(props, now, errors) : [];
+  const due = canvas
+    .filter(function (i) { return i.kind === 'due'; })
+    .sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at); });
+  const ann = CONFIG.countAnnouncements ? canvas.filter(function (i) { return i.kind === 'announcement'; }) : [];
+  const school = readSchoolReport_(props, now, errors);
+  const quota = quotaItems_(personal.applied, now, s);
+  const linkedin = s.linkedin ? readLinkedinReport_(props, now, errors) : [];
+  const status = buildStatus_(due.concat(quota, linkedin, ann, personal.items || [], school), now.toISOString(), errors);
+  status.applied = { count: appliedToday_(personal.applied, now, s), goal: s.dailyApplications };
+  props.setProperty('STATUS', JSON.stringify(status));
+  return status;
+}
+
+/** One "send N more" item until today's goal is met. */
+function quotaItems_(applied, now, s) {
+  const done = appliedToday_(applied, now, s);
+  const left = s.dailyApplications - done;
+  if (left <= 0) return [];
+  return [{
+    source: 'quota',
+    kind: 'quota',
+    title: 'Send ' + left + ' more application' + (left === 1 ? '' : 's') + ' today',
+    detail: done + ' of ' + s.dailyApplications + ' done',
+    at: '',
+    url: '',
+  }];
+}
+
+function appliedToday_(applied, now, s) {
+  return applied && applied.day === dayKey_(now, s) ? applied.count || 0 : 0;
+}
+
+function dayKey_(now, s) {
+  return Utilities.formatDate(now, (s || settings_()).timeZone, 'yyyy-MM-dd');
+}
+
+/** Counts today's "thanks for applying" emails, one per company and role. */
+function countApplications_(now, s) {
+  const midnight = Date.parse(Utilities.formatDate(now, s.timeZone, "yyyy-MM-dd'T'00:00:00XXX"));
+  const q = CONFIG.applicationQuery + ' after:' + Math.floor(midnight / 1000);
+  const res = Gmail.Users.Messages.list('me', { q: q, maxResults: 50 });
+  const seen = {};
+  const companies = [];
+  ((res && res.messages) || []).forEach(function (m) {
+    const msg = Gmail.Users.Messages.get('me', m.id, { format: 'metadata', metadataHeaders: ['Subject', 'From'] });
+    const h = {};
+    ((msg.payload && msg.payload.headers) || []).forEach(function (x) { h[x.name.toLowerCase()] = x.value; });
+    // The same confirmation sent twice should count once.
+    const key = (h.from || '') + '|' + (h.subject || '');
+    if (seen[key]) return;
+    seen[key] = true;
+    companies.push(clip_(h.subject || '(no subject)', 80));
+  });
+  return { day: dayKey_(now, s), count: companies.length, companies: companies.slice(0, 10) };
+}
+
+function readLinkedinReport_(props, now, errors) {
+  const report = readJson_(props, 'LINKEDIN_REPORT');
+  if (!report) {
+    errors.push('linkedin: no report yet (open Chrome with the Clearance extension, signed in to LinkedIn)');
+    return [];
+  }
+  const minutes = Math.round((now.getTime() - Date.parse(report.reportedAt)) / 60000);
+  if (minutes > CONFIG.linkedinStaleMinutes) {
+    errors.push('linkedin: last report from Chrome was ' + minutes + ' min ago');
+  }
+  return report.items || [];
+}
+
+function readCanvasReport_(props, now, errors) {
+  const report = readJson_(props, 'CANVAS_REPORT');
+  if (!report) {
+    errors.push('canvas: no report yet (open Chrome with the Clearance extension, signed in to Canvas)');
+    return [];
+  }
+  const minutes = Math.round((now.getTime() - Date.parse(report.reportedAt)) / 60000);
+  if (minutes > CONFIG.canvasStaleMinutes) {
+    errors.push('canvas: last report from Chrome was ' + minutes + ' min ago');
+  }
+  // Drop work whose due time passed after the report was sent.
+  return (report.items || []).filter(function (i) {
+    return i.kind !== 'due' || !i.at || Date.parse(i.at) >= now.getTime();
+  });
+}
+
+function buildStatus_(items, checkedAt, errors) {
+  const count = function (kind) {
+    return items.filter(function (i) { return i.kind === kind; }).length;
+  };
+  return {
+    blocked: items.length > 0,
+    // Only the first 25 are listed, to stay under the 9 KB property limit.
+    items: items.slice(0, CONFIG.maxStatusItems),
+    total: items.length,
+    counts: {
+      due: count('due'),
+      announcements: count('announcement'),
+      email: count('email'),
+      quota: count('quota'),
+      linkedin: count('linkedin'),
+    },
+    checkedAt: checkedAt,
+    errors: errors,
+  };
+}
+
+/* ---------- Canvas ---------- */
+
+/** Active courses as { "course_123": "COGS 14B" }. */
+function getCourses_() {
+  const list = canvasGet_('/api/v1/courses', [['enrollment_state', 'active'], ['per_page', '100']]);
+  const names = {};
+  list.forEach(function (c) {
+    if (c && c.id) names['course_' + c.id] = prettyCourse_(c.course_code || c.name || '');
+  });
+  return names;
+}
+
+/** Assignments, quizzes and graded discussions due in the next 48 hours that you have not turned in. */
+function getDueItems_(now, courses) {
+  const end = new Date(now.getTime() + CONFIG.dueWindowHours * 3600 * 1000);
+  const items = canvasGet_('/api/v1/planner/items', [
+    ['start_date', now.toISOString()],
+    ['end_date', end.toISOString()],
+    ['per_page', '100'],
+  ]);
+  return items
+    .filter(isOutstanding_)
+    .map(function (it) {
+      const p = it.plannable || {};
+      return {
+        source: 'canvas-due',
+        kind: 'due',
+        title: clip_(p.title || p.name || 'Untitled'),
+        course: courses['course_' + it.course_id] || it.context_name || '',
+        at: it.plannable_date,
+        url: absUrl_(it.html_url),
+      };
+    })
+    .sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at); });
+}
+
+function isOutstanding_(it) {
+  if (DUE_TYPES.indexOf(it.plannable_type) < 0) return false;
+  if (it.planner_override && it.planner_override.marked_complete) return false;
+  const s = it.submissions;
+  if (s && (s.submitted || s.excused || s.graded)) return false;
+  return true;
+}
+
+/** Announcements from the last 14 days that you have not opened. */
+function getAnnouncementItems_(now, courses) {
+  const codes = Object.keys(courses);
+  if (!codes.length) return [];
+  const start = new Date(now.getTime() - CONFIG.announcementLookbackDays * 86400 * 1000);
+  const params = codes.map(function (c) { return ['context_codes[]', c]; }).concat([
+    ['start_date', start.toISOString()],
+    ['end_date', now.toISOString()],
+    ['active_only', 'true'],
+    ['per_page', '100'],
+  ]);
+  return canvasGet_('/api/v1/announcements', params)
+    .filter(function (a) { return a.read_state === 'unread'; })
+    .map(function (a) {
+      return {
+        source: 'canvas-announcements',
+        kind: 'announcement',
+        title: clip_(a.title || 'Announcement'),
+        course: courses[a.context_code] || '',
+        at: a.posted_at,
+        url: absUrl_(a.html_url),
+      };
+    });
+}
+
+function canvasGet_(path, params) {
+  const token = PropertiesService.getScriptProperties().getProperty('CANVAS_TOKEN');
+  if (!token) throw new Error('CANVAS_TOKEN is not set in Script properties');
+  let url = settings_().canvasUrl + path + '?' + qs_(params);
+  let out = [];
+  for (let page = 0; url && page < 5; page++) {
+    const res = UrlFetchApp.fetch(url, {
+      headers: { Authorization: 'Bearer ' + token },
+      muteHttpExceptions: true,
+    });
+    const code = res.getResponseCode();
+    if (code === 401) throw new Error('Canvas rejected the token (401). Make a new one.');
+    if (code !== 200) throw new Error('Canvas returned ' + code + ' for ' + path);
+    out = out.concat(JSON.parse(res.getContentText()));
+    url = nextLink_(res.getHeaders());
+  }
+  return out;
+}
+
+function nextLink_(headers) {
+  const link = headers.Link || headers.link;
+  if (!link) return null;
+  const m = /<([^>]+)>;\s*rel="next"/.exec(link);
+  return m ? m[1] : null;
+}
+
+/* ---------- Gmail (same code as the school script) ---------- */
+
+function searchEmail_(account, query) {
+  if (!query) return [];
+  const res = Gmail.Users.Messages.list('me', { q: query, maxResults: CONFIG.maxEmails });
+  const inbox = gmailInboxUrl_();
+  const seen = {};
+  return ((res && res.messages) || [])
+    .filter(function (m) {
+      if (seen[m.threadId]) return false;
+      seen[m.threadId] = true;
+      return true;
+    })
+    .map(function (m) {
+      const msg = Gmail.Users.Messages.get('me', m.id, {
+        format: 'metadata',
+        metadataHeaders: ['Subject', 'From'],
+      });
+      const h = {};
+      ((msg.payload && msg.payload.headers) || []).forEach(function (x) {
+        h[x.name.toLowerCase()] = x.value;
+      });
+      return {
+        source: 'gmail-' + account,
+        kind: 'email',
+        account: account,
+        title: clip_(h.subject || '(no subject)'),
+        from: clip_(senderName_(h.from || ''), 60),
+        at: new Date(Number(msg.internalDate)).toISOString(),
+        url: inbox + m.threadId,
+      };
+    });
+}
+
+/** Links open in the right Gmail account even when you are signed in to several. */
+function gmailInboxUrl_() {
+  let email = '';
+  try {
+    email = Gmail.Users.getProfile('me').emailAddress || '';
+  } catch (err) {
+    // fall back to the first signed-in account
+  }
+  return 'https://mail.google.com/mail/u/' + (email || '0') + '/#inbox/';
+}
+
+function senderName_(from) {
+  const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>/.exec(from);
+  if (m) return m[1] || m[2];
+  return from.trim();
+}
+
+function readSchoolReport_(props, now, errors) {
+  // The school script is optional, so no report is fine. A report that
+  // stops coming is not.
+  const report = readJson_(props, 'SCHOOL_REPORT');
+  if (!report) return [];
+  const minutes = Math.round((now.getTime() - Date.parse(report.reportedAt)) / 60000);
+  if (minutes > CONFIG.schoolStaleMinutes) {
+    errors.push('school inbox: last report was ' + minutes + ' min ago');
+  }
+  return report.items || [];
+}
+
+/* ---------- text for the iPhone Shortcut ---------- */
+
+function toText_(status, now) {
+  if (!status.blocked) return "Clear: you're caught up. Go ahead.";
+  const lines = status.items.slice(0, 3).map(function (i) { return describe_(i, now); });
+  const more = (status.total || status.items.length) - lines.length;
+  return 'Blocked: ' + lines.join('. ') + (more > 0 ? '. Plus ' + more + ' more.' : '.');
+}
+
+function describe_(item, now) {
+  if (item.kind === 'due') {
+    return (item.course ? item.course + ' ' : '') + item.title + ' due in ' + until_(item.at, now);
+  }
+  if (item.kind === 'announcement') {
+    return 'New ' + (item.course ? item.course + ' ' : '') + 'announcement: ' + item.title;
+  }
+  if (item.kind === 'quota') return item.title + ' (' + item.detail + ')';
+  if (item.kind === 'linkedin') return 'Reply to ' + (item.from || 'someone') + ' on LinkedIn';
+  return 'Email from ' + (item.from || 'school') + ': ' + item.title;
+}
+
+function until_(iso, now) {
+  const hours = (Date.parse(iso) - now.getTime()) / 3600000;
+  if (hours < 1) return 'under an hour';
+  if (hours < 36) return Math.round(hours) + 'h';
+  return Math.round(hours / 24) + ' days';
+}
+
+/* ---------- helpers ---------- */
+
+function authorized_(key, props) {
+  const real = props.getProperty('API_KEY');
+  return !!real && typeof key === 'string' && key === real;
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function readJson_(props, name) {
+  const raw = props.getProperty(name);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    return null;
+  }
+}
+
+function qs_(params) {
+  return params
+    .map(function (p) { return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]); })
+    .join('&');
+}
+
+/** "COGS001_FA26_001" -> "COGS 1". Other names are left alone. */
+function prettyCourse_(code) {
+  const m = /^([A-Z]{2,5})0*(\d+[A-Z]{0,2})_/.exec(String(code));
+  return m ? m[1] + ' ' + m[2] : String(code);
+}
+
+function absUrl_(path) {
+  const base = settings_().canvasUrl;
+  if (!path) return base;
+  return path.indexOf('http') === 0 ? path : base + path;
+}
+
+/** Keeps saved status under the 9 KB script property limit. */
+function clip_(text, max) {
+  max = max || 100;
+  text = String(text).replace(/\s+/g, ' ').trim();
+  return text.length > max ? text.slice(0, max - 3) + '...' : text;
+}

@@ -1,0 +1,215 @@
+// Pure helpers shared by the background worker, options page and tests.
+
+export const SITES = ['youtube.com', 'x.com', 'twitter.com', 'instagram.com'];
+export const RULE_ID = 1;
+export function blockRule(blockedPageUrl) {
+  return {
+    id: RULE_ID,
+    priority: 1,
+    action: {
+      type: 'redirect',
+      // \0 is the full original URL, kept in the hash so the blocked page
+      // can send you back once you are clear.
+      redirect: { regexSubstitution: blockedPageUrl + '#\\0' },
+    },
+    condition: {
+      regexFilter: '^https?://([a-z0-9-]+\\.)*(youtube\\.com|x\\.com|twitter\\.com|instagram\\.com)([/?#].*)?$',
+      isUrlFilterCaseSensitive: false,
+      requestDomains: SITES,
+      // Only whole pages. YouTube videos embedded in Canvas still play.
+      resourceTypes: ['main_frame'],
+    },
+  };
+}
+
+export function hubRequestUrl(hubUrl, apiKey, refresh) {
+  const url = new URL(hubUrl);
+  url.searchParams.set('key', apiKey);
+  if (refresh) url.searchParams.set('refresh', '1');
+  return url.toString();
+}
+
+export function isValidHubUrl(value) {
+  return /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(String(value || '').trim());
+}
+
+/* ---------- settings (same rules as the hub's cleanSettings_) ---------- */
+
+export const DEFAULT_SETTINGS = {
+  canvasUrl: '', // like https://canvas.school.edu. Empty means no Canvas check.
+  schoolDomain: '', // like school.edu. Empty means no school email check.
+  ignoreSenders: [], // more mass-mail senders that should never block
+  dailyApplications: 0, // applications to send each day. 0 turns this off.
+  linkedin: false, // block until LinkedIn messages are answered
+  timeZone: 'America/Los_Angeles', // when "today" starts
+};
+
+// Versions before 0.5 were built for UCSD with these choices baked in, so an
+// update keeps them until the settings page is saved.
+export const LEGACY_SETTINGS = {
+  canvasUrl: 'https://canvas.ucsd.edu',
+  schoolDomain: 'ucsd.edu',
+  ignoreSenders: ['mail.ucsd.edu', 'innovation@ucsd.edu', 'adminrec@ucsd.edu', 'gbraswell@ucsd.edu'],
+  dailyApplications: 3,
+  linkedin: true,
+};
+
+/** "canvas.school.edu" or "https://canvas.school.edu/courses" -> "https://canvas.school.edu". */
+export function canvasOrigin(value) {
+  let text = String(value || '').trim();
+  if (!text) return '';
+  if (!/^https?:\/\//i.test(text)) text = 'https://' + text;
+  try {
+    const u = new URL(text);
+    if (u.protocol !== 'https:' || !/\.[a-z]{2,}$/i.test(u.hostname)) return null;
+    return 'https://' + u.hostname.toLowerCase();
+  } catch (err) {
+    return null;
+  }
+}
+
+export function cleanSettings(raw) {
+  raw = raw && typeof raw === 'object' ? raw : {};
+  const out = structuredClone(DEFAULT_SETTINGS);
+  const url = String(raw.canvasUrl || '').trim().replace(/\/+$/, '');
+  if (/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(url)) out.canvasUrl = url.toLowerCase();
+  const domain = String(raw.schoolDomain || '').trim().replace(/^@/, '').toLowerCase();
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) out.schoolDomain = domain;
+  if (Array.isArray(raw.ignoreSenders)) {
+    out.ignoreSenders = raw.ignoreSenders
+      .map((x) => String(x).trim().toLowerCase())
+      .filter((x) => /^[a-z0-9.@+_-]{2,80}$/.test(x))
+      .slice(0, 30);
+  }
+  const n = Number(raw.dailyApplications);
+  if (Number.isInteger(n) && n >= 0 && n <= 20) out.dailyApplications = n;
+  if (typeof raw.linkedin === 'boolean') out.linkedin = raw.linkedin;
+  if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
+  return out;
+}
+
+/* ---------- Canvas (read through your normal Canvas login) ---------- */
+
+export const DUE_WINDOW_HOURS = 48;
+export const ANNOUNCEMENT_DAYS = 14;
+// Unread announcements do not block. The hub ignores them too.
+export const COUNT_ANNOUNCEMENTS = false;
+const DUE_TYPES = ['assignment', 'quiz', 'discussion_topic', 'sub_assignment'];
+
+/** "COGS001_FA26_001" -> "COGS 1". Other names are left alone. */
+export function prettyCourse(code) {
+  const m = /^([A-Z]{2,5})0*(\d+[A-Z]{0,2})_/.exec(String(code || ''));
+  return m ? m[1] + ' ' + m[2] : String(code || '');
+}
+
+/** True for work you still need to turn in. */
+export function isOutstanding(it) {
+  if (!DUE_TYPES.includes(it.plannable_type)) return false;
+  if (it.planner_override && it.planner_override.marked_complete) return false;
+  const s = it.submissions;
+  if (s && (s.submitted || s.excused || s.graded)) return false;
+  return true;
+}
+
+function absCanvas(base, path) {
+  if (!path) return base;
+  return path.startsWith('http') ? path : base + path;
+}
+
+/** Turns Canvas API answers into the items the hub expects. */
+export function canvasItems(courses, planner, announcements, base) {
+  const names = {};
+  for (const c of courses || []) if (c && c.id) names['course_' + c.id] = prettyCourse(c.course_code || c.name);
+  const due = (planner || [])
+    .filter(isOutstanding)
+    .map((it) => ({
+      kind: 'due',
+      title: (it.plannable && (it.plannable.title || it.plannable.name)) || 'Untitled',
+      course: names['course_' + it.course_id] || prettyCourse(it.context_name),
+      at: it.plannable_date,
+      url: absCanvas(base, it.html_url),
+    }))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const ann = (announcements || [])
+    .filter((a) => a.read_state === 'unread')
+    .map((a) => ({
+      kind: 'announcement',
+      title: a.title || 'Announcement',
+      course: names[a.context_code] || '',
+      at: a.posted_at,
+      url: absCanvas(base, a.html_url),
+    }));
+  return due.concat(ann);
+}
+
+/** The three Canvas API paths to read, for a given time. */
+export function canvasPaths(now, courseIds) {
+  const end = new Date(now.getTime() + DUE_WINDOW_HOURS * 3600 * 1000);
+  const start = new Date(now.getTime() - ANNOUNCEMENT_DAYS * 86400 * 1000);
+  const q = (pairs) => pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+  return {
+    courses: '/api/v1/courses?' + q([['enrollment_state', 'active'], ['per_page', '100']]),
+    planner: '/api/v1/planner/items?' + q([['start_date', now.toISOString()], ['end_date', end.toISOString()], ['per_page', '100']]),
+    announcements: courseIds && courseIds.length
+      ? '/api/v1/announcements?' + q(courseIds.map((id) => ['context_codes[]', 'course_' + id]).concat([
+          ['start_date', start.toISOString()], ['end_date', now.toISOString()], ['active_only', 'true'], ['per_page', '100'],
+        ]))
+      : null,
+  };
+}
+
+/* ---------- LinkedIn ---------- */
+
+export const LINKEDIN_BASE = 'https://www.linkedin.com';
+// LinkedIn's own web app uses this query to list conversations. If LinkedIn
+// changes it, the check reports an error instead of blocking.
+export const LINKEDIN_CONVERSATIONS_QUERY = 'messengerConversations.05bbed349f58585b3270fc478e2fc81c';
+export const LINKEDIN_REPLY_DAYS = 7;
+const SKIP_CATEGORIES = ['SPONSORED', 'SPAM', 'ARCHIVE', 'SECONDARY_INBOX'];
+
+/** "urn:li:fs_miniProfile:ABC" from /voyager/api/me -> "urn:li:fsd_profile:ABC". */
+export function profileUrn(me) {
+  const mini = me && me.data && me.data['*miniProfile'];
+  const m = /^urn:li:fs_miniProfile:(.+)$/.exec(mini || '');
+  return m ? 'urn:li:fsd_profile:' + m[1] : null;
+}
+
+export function linkedinConversationsPath(meUrn) {
+  return '/voyager/api/voyagerMessagingGraphQL/graphql?queryId=' + LINKEDIN_CONVERSATIONS_QUERY +
+    '&variables=(mailboxUrn:' + encodeURIComponent(meUrn) + ')';
+}
+
+/** Pulls the conversation list out of LinkedIn's reply, or null if it changed shape. */
+export function conversationList(body) {
+  const data = body && body.data;
+  if (!data || typeof data !== 'object') return null;
+  const root = Object.values(data).find((v) => v && Array.isArray(v.elements));
+  return root ? root.elements : null;
+}
+
+/** Conversations from the last week where the other person spoke last. */
+export function linkedinItems(meUrn, conversations, now = new Date(), days = LINKEDIN_REPLY_DAYS) {
+  const since = now.getTime() - days * 86400000;
+  return (conversations || [])
+    .filter((c) => {
+      const cats = c.categories || [];
+      if (!cats.includes('INBOX') || cats.some((x) => SKIP_CATEGORIES.includes(x))) return false;
+      if (!(c.lastActivityAt >= since)) return false;
+      const last = c.messages && c.messages.elements && c.messages.elements[0];
+      const sender = last && last.sender && last.sender.hostIdentityUrn;
+      return !!sender && sender !== meUrn;
+    })
+    .map((c) => {
+      const others = (c.conversationParticipants || [])
+        .filter((p) => p.hostIdentityUrn !== meUrn)
+        .map((p) => {
+          const m = p.participantType && p.participantType.member;
+          return m ? [m.firstName && m.firstName.text, m.lastName && m.lastName.text].filter(Boolean).join(' ') : '';
+        })
+        .filter(Boolean);
+      const who = others.join(', ') || 'Someone';
+      const url = typeof c.conversationUrl === 'string' && c.conversationUrl.startsWith(LINKEDIN_BASE + '/') ? c.conversationUrl : LINKEDIN_BASE + '/messaging/';
+      return { kind: 'linkedin', title: who + ' is waiting for your reply', from: who, at: new Date(c.lastActivityAt).toISOString(), url };
+    })
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}

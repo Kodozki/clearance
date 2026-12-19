@@ -1,0 +1,129 @@
+// Shared rendering for the popup and the blocked page.
+
+const HAS_CHROME = !!(globalThis.chrome && chrome.storage && chrome.storage.local);
+
+/** Sample data so the pages can be previewed outside Chrome (?demo=blocked or ?demo=clear). */
+function demoState() {
+  const mode = new URLSearchParams(location.search).get('demo') || 'blocked';
+  const now = Date.now();
+  const iso = (h) => new Date(now + h * 3600000).toISOString();
+  const items =
+    mode === 'clear' || mode === 'test'
+      ? []
+      : [
+          { kind: 'due', title: 'Rank every pigeon on Library Walk', course: 'BIRD 101', at: iso(3), url: '#' },
+          { kind: 'due', title: 'Essay: Is a hot dog a sandwich?', course: 'SNAX 12', at: iso(20), url: '#' },
+          { kind: 'quota', title: 'Send 2 more applications today', detail: '1 of 3 done', at: '', url: '' },
+          { kind: 'linkedin', title: 'A pigeon is waiting for your reply', from: 'Pigeon (not real)', at: iso(-3), url: '#' },
+          { kind: 'announcement', title: 'Class is now held on a trampoline', course: 'BOUNCE 9', at: iso(-2), url: '#' },
+          { kind: 'email', account: 'school', title: 'Your cat has been accepted to college', from: 'Admissions (not real)', at: iso(-1), url: '#' },
+        ];
+  return {
+    configured: true,
+    testUntil: mode === 'test' ? now + 60000 : undefined,
+    status: { blocked: items.length > 0, items, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
+    lastOkAt: now - 4 * 60000,
+    lastError: null,
+  };
+}
+
+export async function getState() {
+  if (!HAS_CHROME) return demoState();
+  return chrome.storage.local.get(null);
+}
+
+export async function refreshState() {
+  if (!HAS_CHROME) {
+    await new Promise((r) => setTimeout(r, 400));
+    return demoState();
+  }
+  return chrome.runtime.sendMessage({ type: 'refresh' });
+}
+
+export async function startTestBlock() {
+  if (!HAS_CHROME) return demoState();
+  return chrome.runtime.sendMessage({ type: 'test-block' });
+}
+
+export function isTesting(state) {
+  return !!state.testUntil && state.testUntil > Date.now();
+}
+
+export function onStateChange(fn) {
+  if (HAS_CHROME) chrome.storage.onChanged.addListener((c, area) => area === 'local' && fn());
+}
+
+export function openOptions() {
+  if (HAS_CHROME) chrome.runtime.openOptionsPage();
+}
+
+export function ago(ms) {
+  if (!ms) return 'never';
+  const min = Math.round((Date.now() - ms) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return min + ' min ago';
+  const h = Math.round(min / 60);
+  return h + (h === 1 ? ' hour ago' : ' hours ago');
+}
+
+export function dueLabel(iso) {
+  const hours = (Date.parse(iso) - Date.now()) / 3600000;
+  if (hours < 0) return 'Overdue';
+  if (hours < 1) return 'Due in under an hour';
+  if (hours < 36) return 'Due in ' + Math.round(hours) + 'h';
+  return 'Due in ' + Math.round(hours / 24) + ' days';
+}
+
+function tagFor(item) {
+  if (item.kind === 'due') {
+    const urgent = (Date.parse(item.at) - Date.now()) / 3600000 < 12;
+    return { text: dueLabel(item.at), cls: urgent ? 'tag urgent' : 'tag due' };
+  }
+  if (item.kind === 'announcement') return { text: 'Unread announcement', cls: 'tag ann' };
+  if (item.kind === 'quota') return { text: item.detail || 'Applications', cls: 'tag due' };
+  if (item.kind === 'linkedin') return { text: 'LinkedIn', cls: 'tag mail' };
+  return { text: item.account === 'school' ? 'School email' : 'Email', cls: 'tag mail' };
+}
+
+function actionFor(item) {
+  if (item.kind === 'due') return 'Submit it or mark it done in Canvas';
+  if (item.kind === 'announcement') return 'Open it in Canvas';
+  if (item.kind === 'quota') return 'Counted from "thanks for applying" emails';
+  if (item.kind === 'linkedin') return 'Reply (or archive it) on LinkedIn';
+  return 'Read it in Gmail';
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+/** One row per item. Built with textContent so titles can never inject HTML. */
+export function renderItems(list, items, limit) {
+  list.replaceChildren();
+  items.slice(0, limit || items.length).forEach((item) => {
+    const li = el('li', 'item');
+    const top = el('div', 'item-top');
+    const tag = tagFor(item);
+    top.append(el('span', tag.cls, tag.text));
+    const meta = item.kind === 'email' ? item.from : item.course;
+    if (meta) top.append(el('span', 'meta', meta));
+    li.append(top);
+    li.append(el('div', 'title', item.title));
+    const safe = typeof item.url === 'string' && /^https:\/\//.test(item.url);
+    if (safe) {
+      const a = el('a', 'open', actionFor(item) + ' →');
+      a.href = item.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      li.append(a);
+    } else {
+      li.append(el('div', 'hint', actionFor(item)));
+    }
+    list.append(li);
+  });
+  const extra = items.length - (limit || items.length);
+  if (extra > 0) list.append(el('li', 'more', '+ ' + extra + ' more'));
+}

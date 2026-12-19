@@ -1,0 +1,79 @@
+:root {
+  --bg: #f7f6f3;
+  --card: #ffffff;
+  --ink: #1f1b2e;
+  --muted: #6b6578;
+  --line: #e6e3ec;
+  --accent: #4b3a8c;
+  --red: #b3261e;
+  --red-bg: #fbeceb;
+  --amber: #8a5a00;
+  --amber-bg: #fdf3dc;
+  --blue: #1d4f91;
+  --blue-bg: #e8f0fb;
+  --green: #1e7a46;
+  --green-bg: #e6f4ec;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+h1, h2 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+
+button {
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+button:hover { border-color: #cfc9da; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { background: #3f3077; }
+button:disabled { opacity: 0.6; cursor: default; }
+
+a { color: var(--accent); }
+
+.pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pill.blocked { background: var(--red-bg); color: var(--red); }
+.pill.clear { background: var(--green-bg); color: var(--green); }
+.pill.setup { background: var(--amber-bg); color: var(--amber); }
+
+.items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.item {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.item-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tag { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 5px; }
+.tag.due { background: var(--amber-bg); color: var(--amber); }
+.tag.urgent { background: var(--red-bg); color: var(--red); }
+.tag.ann { background: var(--blue-bg); color: var(--blue); }
+.tag.mail { background: #efeaf8; color: var(--accent); }
+.meta { color: var(--muted); font-size: 12.5px; }
+.title { margin-top: 4px; font-weight: 560; }
+.open, .hint { display: inline-block; margin-top: 4px; font-size: 12.5px; }
+.hint { color: var(--muted); }
+.open { text-decoration: none; }
+.open:hover { text-decoration: underline; }
+.more { color: var(--muted); font-size: 12.5px; padding-left: 4px; }
+
+.foot { color: var(--muted); font-size: 12.5px; }
+.error { color: var(--red); font-size: 12.5px; }
+.hidden { display: none !important; }
