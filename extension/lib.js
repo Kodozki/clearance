@@ -137,10 +137,11 @@ export function isValidHubUrl(value) {
 
 export const DEFAULT_SETTINGS = {
   canvasUrl: '', // like https://canvas.school.edu. Empty means no Canvas check.
-  schoolDomain: '', // like school.edu. Empty means no school email check.
+  schoolDomain: '', // like school.edu or company.com. Empty means no email check.
   ignoreSenders: [], // more mass-mail senders that should never block
   dailyApplications: 0, // applications to send each day. 0 turns this off.
   linkedin: false, // block until LinkedIn messages are answered
+  tasks: false, // block until Google Tasks due today or earlier are done
   timeZone: 'America/Los_Angeles', // when "today" starts
   freeAfter: '', // like "22:00". From then until midnight nothing blocks. Empty means never.
 };
@@ -186,6 +187,7 @@ export function cleanSettings(raw) {
   const n = Number(raw.dailyApplications);
   if (Number.isInteger(n) && n >= 0 && n <= 20) out.dailyApplications = n;
   if (typeof raw.linkedin === 'boolean') out.linkedin = raw.linkedin;
+  if (typeof raw.tasks === 'boolean') out.tasks = raw.tasks;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
   return out;

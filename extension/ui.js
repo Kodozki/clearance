@@ -13,6 +13,7 @@ function demoState() {
       : [
           { kind: 'due', title: 'Rank every pigeon on Library Walk', course: 'BIRD 101', at: iso(3), url: '#' },
           { kind: 'due', title: 'Essay: Is a hot dog a sandwich?', course: 'SNAX 12', at: iso(20), url: '#' },
+          { kind: 'task', title: 'Send the weekly report', list: 'Work', day: '', overdue: true, at: '', url: '#' },
           { kind: 'quota', title: 'Send 2 more applications today', detail: '1 of 3 done', at: '', url: '' },
           { kind: 'linkedin', title: 'A pigeon is waiting for your reply', from: 'Pigeon (not real)', at: iso(-3), url: '#' },
           { kind: 'announcement', title: 'Class is now held on a trampoline', course: 'BOUNCE 9', at: iso(-2), url: '#' },
@@ -101,6 +102,7 @@ function tagFor(item) {
   if (item.kind === 'announcement') return { text: 'Unread announcement', cls: 'tag ann' };
   if (item.kind === 'quota') return { text: item.detail || 'Applications', cls: 'tag due' };
   if (item.kind === 'linkedin') return { text: 'LinkedIn', cls: 'tag mail' };
+  if (item.kind === 'task') return { text: item.overdue ? 'Overdue task' : 'Due today', cls: item.overdue ? 'tag urgent' : 'tag due' };
   return { text: item.account === 'school' ? 'School email' : 'Email', cls: 'tag mail' };
 }
 
@@ -109,6 +111,7 @@ function actionFor(item) {
   if (item.kind === 'announcement') return 'Open it in Canvas';
   if (item.kind === 'quota') return 'Counted from "thanks for applying" emails';
   if (item.kind === 'linkedin') return 'Reply (or archive it) on LinkedIn';
+  if (item.kind === 'task') return 'Check it off in Google Tasks';
   return 'Read it in Gmail';
 }
 
@@ -127,7 +130,7 @@ export function renderItems(list, items, limit) {
     const top = el('div', 'item-top');
     const tag = tagFor(item);
     top.append(el('span', tag.cls, tag.text));
-    const meta = item.kind === 'email' ? item.from : item.course;
+    const meta = item.kind === 'email' ? item.from : item.kind === 'task' ? item.list : item.course;
     if (meta) top.append(el('span', 'meta', meta));
     li.append(top);
     li.append(el('div', 'title', item.title));

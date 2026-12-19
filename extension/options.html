@@ -71,21 +71,27 @@
     <label for="apiKey">API key</label>
     <input type="password" id="apiKey" autocomplete="off" spellcheck="false">
 
-    <h2>Schoolwork</h2>
-    <label for="canvasUrl">Canvas address</label>
-    <input type="text" id="canvasUrl" placeholder="canvas.yourschool.edu" autocomplete="off" spellcheck="false">
-    <p class="hint">The address you see when you open Canvas. Blocks for anything due in the next 48 hours that you have not turned in.</p>
-    <label for="schoolDomain">School email ending</label>
-    <input type="text" id="schoolDomain" placeholder="yourschool.edu" autocomplete="off" spellcheck="false">
-    <p class="hint">Blocks for unread mail from this domain in the last 3 days. Mail from noreply addresses never counts.</p>
+    <h2>To-do list</h2>
+    <label class="check"><input type="checkbox" id="tasks"> Block until today's Google Tasks are done</label>
+    <p class="hint">Uses Google Tasks in the hub's Google account, the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks due today or earlier block until you check them off. Tasks with no date never block.</p>
+
+    <h2>Email</h2>
+    <label for="schoolDomain">Email ending to keep up with</label>
+    <input type="text" id="schoolDomain" placeholder="yourschool.edu or yourcompany.com" autocomplete="off" spellcheck="false">
+    <p class="hint">Blocks for unread mail from this domain in the last 3 days, like your school or your coworkers. Mail from noreply addresses never counts.</p>
     <label for="ignoreSenders">Senders to ignore</label>
-    <input type="text" id="ignoreSenders" placeholder="news@yourschool.edu, bulkmail.yourschool.edu" autocomplete="off" spellcheck="false">
+    <input type="text" id="ignoreSenders" placeholder="news@yourschool.edu, bulkmail.yourcompany.com" autocomplete="off" spellcheck="false">
     <p class="hint">Mass mail that should not block, separated by commas.</p>
 
-    <h2>Job search</h2>
+    <h2>Canvas (for students)</h2>
+    <label for="canvasUrl">Canvas address</label>
+    <input type="text" id="canvasUrl" placeholder="canvas.yourschool.edu" autocomplete="off" spellcheck="false">
+    <p class="hint">The address you see when you open Canvas. Blocks for anything due in the next 48 hours that you have not turned in. Leave it empty if you are not in school.</p>
+
+    <h2>Job search and LinkedIn</h2>
     <label for="dailyApplications">Applications to send each day</label>
     <input type="number" id="dailyApplications" min="0" max="20" step="1">
-    <p class="hint">Counted from "thanks for applying" emails in the hub's Gmail since midnight. 0 turns this off.</p>
+    <p class="hint">Counted from "thanks for applying" emails in the hub's Gmail since midnight. 0 turns this off, which is right if you are not job hunting.</p>
     <label class="check"><input type="checkbox" id="linkedin"> Block until LinkedIn messages are answered</label>
     <p class="hint">Uses your LinkedIn login in Chrome. Counts conversations from the last week where the other person wrote last. Reply or archive to clear one.</p>
 

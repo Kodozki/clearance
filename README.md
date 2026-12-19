@@ -1,6 +1,6 @@
 # Clearance
 
-Clearance blocks the sites you pick (YouTube, X and Instagram to start) until you've actually done your work, then unblocks them. It checks Canvas, your school email, your daily job applications and your LinkedIn replies on its own, so there's no box to tick to get around it. It works in Chrome on a laptop and on an iPhone, and it's free to run.
+Clearance blocks the sites you pick (YouTube, X and Instagram to start) until you've actually done your work, then unblocks them. It checks your Google Tasks, your school or work email, Canvas, your daily job applications and your LinkedIn replies on its own, so there's no box to tick to get around it. Students and people with jobs can both use it: turn on only what fits you. It works in Chrome on a laptop and on an iPhone, and it's free to run.
 
 ![Blocked page](docs/blocked.jpg)
 
@@ -9,7 +9,8 @@ Clearance blocks the sites you pick (YouTube, X and Instagram to start) until yo
 You choose which of these to turn on in the extension's settings.
 
 - **Canvas:** an assignment, quiz or graded discussion due in the next 48 hours that you haven't submitted or marked done.
-- **School email:** an unread email from the last 3 days from your school's domain. Promotions, social tabs, noreply addresses and any senders you list are skipped.
+- **Google Tasks:** a task due today or earlier that isn't checked off, from any of your lists. These are the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks with no date never block.
+- **Email:** an unread email from the last 3 days from one domain, like your school (`yourschool.edu`) or your company (`yourcompany.com`). Promotions, social tabs, noreply addresses and any senders you list are skipped.
 - **Applications:** fewer than your daily goal of job or internship applications. Each "thanks for applying" email since midnight counts as one; rejections don't.
 - **LinkedIn:** a conversation from the last 7 days where the other person sent the last message. Reply, or archive it if it needs no answer.
 
@@ -58,8 +59,9 @@ Use the Google account whose Gmail gets your application confirmations, and your
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
 2. Click **Load unpacked** and choose the `extension` folder.
 3. On the settings page that opens, paste the hub URL and API key. Fill in what you want checked:
-   - **Canvas address:** what you see in the address bar on Canvas, like `canvas.yourschool.edu`.
-   - **School email ending:** like `yourschool.edu`.
+   - **Block until today's Google Tasks are done:** tick it to turn it on.
+   - **Email ending to keep up with:** like `yourschool.edu` or `yourcompany.com`.
+   - **Canvas address** (students): what you see in the address bar on Canvas, like `canvas.yourschool.edu`.
    - **Senders to ignore:** mass mail that shouldn't block.
    - **Applications to send each day:** 0 turns this off.
    - **Block until LinkedIn messages are answered:** tick it to turn it on.
@@ -78,16 +80,16 @@ Stay signed in to Canvas and LinkedIn in Chrome so the extension can read them.
 
 While you're blocked your social apps are hidden, and opening one anyway sends you back with what's left. Once you're clear they come back. Details are in [docs/iphone-shortcut.md](docs/iphone-shortcut.md).
 
-### 4. Separate school inbox (optional)
+### 4. Separate school or work inbox (optional)
 
-Only if your school email is its own Google account and isn't forwarded to the hub's account.
+Only if your school or work email is its own Google account and isn't forwarded to the hub's account. Some companies don't allow Apps Script in work accounts, and Outlook accounts can't use this.
 
 1. Signed in to the school account, go to [script.new](https://script.new). Name the project `Clearance school`.
 2. Show the manifest as before, then paste in `backend/school/Code.gs` and `backend/school/appsscript.json`.
 3. In **Project Settings > Script properties**, add `HUB_URL` (the `/exec` link) and `API_KEY`.
 4. Run `setup` and allow it. The log should say `Hub said: {"ok":true,...}`.
 
-It uses the school email ending and ignored senders from the extension's settings.
+It uses the email ending and ignored senders from the extension's settings.
 
 ## Limits
 

@@ -15,6 +15,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites']).then(({ hubU
   $('ignoreSenders').value = s.ignoreSenders.join(', ');
   $('dailyApplications').value = String(s.dailyApplications);
   $('linkedin').checked = s.linkedin;
+  $('tasks').checked = s.tasks;
   $('freeAfter').value = s.freeAfter;
 });
 
@@ -161,7 +162,7 @@ $('save').addEventListener('click', async () => {
   if (!isValidHubUrl(hubUrl)) return show('The hub URL should be a script.google.com link ending in /exec.', false);
   if (!apiKey) return show('Paste the API key too.', false);
   if (canvasUrl === null) return show('That Canvas address does not look right. Try something like canvas.yourschool.edu.', false);
-  if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) return show('The school email ending should look like yourschool.edu.', false);
+  if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) return show('The email ending should look like yourschool.edu or yourcompany.com.', false);
   if (!Number.isInteger(daily) || daily < 0 || daily > 20) return show('Applications per day should be a whole number from 0 to 20.', false);
 
   // Chrome only lets Clearance read your Canvas after you allow it here, and
@@ -177,6 +178,7 @@ $('save').addEventListener('click', async () => {
     ignoreSenders: $('ignoreSenders').value.split(/[,\s]+/).filter(Boolean),
     dailyApplications: daily,
     linkedin: $('linkedin').checked,
+    tasks: $('tasks').checked,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     freeAfter: $('freeAfter').value,
   });

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Clearance",
-  "version": "0.8.0",
-  "description": "Blocks the sites you pick, like YouTube, X and Instagram, until your Canvas work, school email, job applications and LinkedIn replies are handled.",
+  "version": "0.9.0",
+  "description": "Blocks the sites you pick until your Google Tasks, email, Canvas work, job applications and LinkedIn replies are handled.",
   "permissions": [
     "storage",
     "alarms",

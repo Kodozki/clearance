@@ -31,6 +31,7 @@ const CONFIG = {
   countAnnouncements: false,
   announcementLookbackDays: 14,
   maxEmails: 15,
+  maxTasks: 15,
   schoolStaleMinutes: 30,
   canvasStaleMinutes: 120,
   maxCanvasItems: 25,
@@ -43,10 +44,11 @@ const CONFIG = {
 // the values used until they save that page.
 const DEFAULT_SETTINGS = {
   canvasUrl: '', // like https://canvas.school.edu. Empty means no Canvas check.
-  schoolDomain: '', // like school.edu. Empty means no school email check.
+  schoolDomain: '', // like school.edu or company.com. Empty means no email check.
   ignoreSenders: [], // more mass-mail senders that should never block
   dailyApplications: 0, // applications to send each day. 0 turns this off.
   linkedin: false, // block until LinkedIn messages are answered
+  tasks: false, // block until Google Tasks due today or earlier are done
   timeZone: 'America/Los_Angeles', // when "today" starts
   freeAfter: '', // like "22:00". From then until midnight nothing blocks. Empty means never.
 };
@@ -104,6 +106,7 @@ function cleanSettings_(raw) {
   const n = Number(raw.dailyApplications);
   if (Number.isInteger(n) && n >= 0 && n <= 20) out.dailyApplications = n;
   if (typeof raw.linkedin === 'boolean') out.linkedin = raw.linkedin;
+  if (typeof raw.tasks === 'boolean') out.tasks = raw.tasks;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
   return out;
@@ -134,7 +137,7 @@ function settings_(props) {
   return cleanSettings_(readJson_(props || PropertiesService.getScriptProperties(), 'SETTINGS'));
 }
 
-/** Unread school mail from the last 3 days, or null when no school domain is set. */
+/** Unread mail from your school or work domain in the last 3 days, or null when none is set. */
 function emailQuery_(s) {
   if (!s.schoolDomain) return null;
   return 'is:unread in:inbox newer_than:3d from:' + s.schoolDomain + ' ' +
@@ -315,7 +318,10 @@ function refresh() {
       const prev = prevPersonal && prevPersonal.applied;
       applied = prev && prev.day === day ? prev : { day: day, count: 0, companies: [] };
     }
-    props.setProperty('PERSONAL_REPORT', JSON.stringify({ items: mail, applied: applied, errors: errors, checkedAt: now.toISOString() }));
+    const tasks = s.tasks
+      ? collect('tasks', function () { return getTaskItems_(now, s); }, { items: (prevPersonal && prevPersonal.tasks) || [] })
+      : [];
+    props.setProperty('PERSONAL_REPORT', JSON.stringify({ items: mail, tasks: tasks, applied: applied, errors: errors, checkedAt: now.toISOString() }));
 
     return compose_(props, now);
   } finally {
@@ -336,7 +342,8 @@ function compose_(props, now) {
   const school = readSchoolReport_(props, now, errors);
   const quota = quotaItems_(personal.applied, now, s);
   const linkedin = s.linkedin ? readLinkedinReport_(props, now, errors) : [];
-  const status = buildStatus_(due.concat(quota, linkedin, ann, personal.items || [], school), now.toISOString(), errors);
+  const tasks = s.tasks ? personal.tasks || [] : [];
+  const status = buildStatus_(due.concat(tasks, quota, linkedin, ann, personal.items || [], school), now.toISOString(), errors);
   status.applied = { count: appliedToday_(personal.applied, now, s), goal: s.dailyApplications };
   status.streak = streakView_(updateStreak_(props, status, now, s), now, s);
   props.setProperty('STATUS', JSON.stringify(status));
@@ -463,6 +470,7 @@ function buildStatus_(items, checkedAt, errors) {
       email: count('email'),
       quota: count('quota'),
       linkedin: count('linkedin'),
+      tasks: count('task'),
     },
     checkedAt: checkedAt,
     errors: errors,
@@ -564,6 +572,57 @@ function nextLink_(headers) {
   return m ? m[1] : null;
 }
 
+/* ---------- Google Tasks ---------- */
+
+/**
+ * Open tasks due today or earlier, from every list in Google Tasks (the same
+ * tasks you see in Gmail, Calendar and the Tasks app). Tasks with no date
+ * never block, so a long someday list does not lock you out.
+ */
+function getTaskItems_(now, s) {
+  const today = dayKey_(now, s);
+  const lists = [];
+  let page;
+  do {
+    const r = Tasks.Tasklists.list({ maxResults: 100, pageToken: page });
+    ((r && r.items) || []).forEach(function (l) { lists.push(l); });
+    page = r && r.nextPageToken;
+  } while (page);
+  const items = [];
+  lists.forEach(function (list) {
+    let token;
+    do {
+      const r = Tasks.Tasks.list(list.id, { showCompleted: false, showHidden: false, maxResults: 100, pageToken: token });
+      ((r && r.items) || []).forEach(function (t) {
+        const item = taskItem_(t, list.title, today);
+        if (item) items.push(item);
+      });
+      token = r && r.nextPageToken;
+    } while (token);
+  });
+  return items
+    .sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; })
+    .slice(0, CONFIG.maxTasks);
+}
+
+/** One Google Task as a status item, or null if it should not block today. */
+function taskItem_(t, listTitle, today) {
+  // Google Tasks keeps only the date, written as midnight UTC.
+  const day = typeof t.due === 'string' ? t.due.slice(0, 10) : '';
+  if (!t.title || t.status === 'completed' || t.deleted || !day || day > today) return null;
+  const link = typeof t.webViewLink === 'string' && t.webViewLink.indexOf('https://tasks.google.com/') === 0;
+  return {
+    source: 'tasks',
+    kind: 'task',
+    title: clip_(t.title),
+    list: clip_(listTitle || '', 60),
+    day: day,
+    overdue: day < today,
+    at: '',
+    url: link ? t.webViewLink : 'https://tasks.google.com/',
+  };
+}
+
 /* ---------- Gmail (same code as the school script) ---------- */
 
 function searchEmail_(account, query) {
@@ -648,7 +707,8 @@ function describe_(item, now) {
   }
   if (item.kind === 'quota') return item.title + ' (' + item.detail + ')';
   if (item.kind === 'linkedin') return 'Reply to ' + (item.from || 'someone') + ' on LinkedIn';
-  return 'Email from ' + (item.from || 'school') + ': ' + item.title;
+  if (item.kind === 'task') return item.title + (item.overdue ? ' (overdue)' : ' (due today)');
+  return 'Email from ' + (item.from || 'someone') + ': ' + item.title;
 }
 
 function until_(iso, now) {

@@ -108,6 +108,20 @@ function makeEnv(opts) {
         return response(404, 'nope');
       },
     },
+    Tasks: {
+      Tasklists: {
+        list: () => {
+          if (opts.tasksError) throw new Error(opts.tasksError);
+          return { items: (opts.tasks || []).map((l) => ({ id: l.id, title: l.title })) };
+        },
+      },
+      Tasks: {
+        list: (id, o) => {
+          if (o.showCompleted !== false) throw new Error('should hide completed tasks');
+          return { items: (opts.tasks || []).find((l) => l.id === id).items };
+        },
+      },
+    },
     Gmail: {
       Users: {
         getProfile: () => ({ emailAddress: 'me@example.com' }),
@@ -150,7 +164,7 @@ test('refresh blocks on outstanding Canvas work, unread announcements and UCSD m
   assert.strictEqual(mail.length, 1, 'two messages in one thread count once');
   assert.strictEqual(mail[0].from, 'Prof Lai');
   assert.strictEqual(mail[0].url, 'https://mail.google.com/mail/u/me@example.com/#inbox/t1', 'opens in the right Gmail account');
-  assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0 });
+  assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0, tasks: 0 });
   // the Canvas token goes in a header, never the URL
   for (const f of env.fetches) {
     assert.ok(!f.url.includes('tok'), 'token not in URL');
@@ -504,11 +518,11 @@ test('settings from the extension are checked, saved and used', () => {
   delete env.store.SETTINGS;
   const reply = post(env, { key: 'secret', source: 'settings', settings: {
     canvasUrl: 'https://canvas.example.edu/', schoolDomain: '@Example.edu', ignoreSenders: ['news@example.edu', 'bad sender!'],
-    dailyApplications: 2, linkedin: false, timeZone: 'America/New_York', freeAfter: '',
+    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '',
   } });
   assert.deepStrictEqual(reply, { ok: true, settings: {
     canvasUrl: 'https://canvas.example.edu', schoolDomain: 'example.edu', ignoreSenders: ['news@example.edu'],
-    dailyApplications: 2, linkedin: false, timeZone: 'America/New_York', freeAfter: '',
+    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '',
   } });
   const got = JSON.parse(env.run('doGet({ parameter: { key: "secret", settings: "1" } })').text);
   assert.strictEqual(got.settings.schoolDomain, 'example.edu', 'the school script can read them');
@@ -516,7 +530,7 @@ test('settings from the extension are checked, saved and used', () => {
 
   // a bad value falls back to the default instead of breaking the hub
   const bad = post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'javascript:alert(1)', dailyApplications: 500, timeZone: '../../x', linkedin: 'yes' } });
-  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, timeZone: 'America/Los_Angeles', freeAfter: '' });
+  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, timeZone: 'America/Los_Angeles', freeAfter: '' });
 
   // Canvas links must be on your own Canvas
   post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'https://canvas.example.edu' } });
@@ -613,4 +627,42 @@ test('streak text in the extension', async () => {
   assert.deepStrictEqual(streakText({ current: 0, best: 0 }), { label: 'No streak', note: "Clear today's list to start one." });
   assert.deepStrictEqual(streakText({ current: 4, best: 9, doneToday: false }), { label: '4-day streak', note: "Clear today's list to make it 5. Best: 9." });
   assert.deepStrictEqual(streakText({ current: 1, best: 1, doneToday: true }), { label: '1-day streak', note: 'Today counts.' });
+});
+
+test('Google Tasks due today or earlier block until done; undated and future tasks never do', () => {
+  const day = (offsetDays) => new Date(Date.now() - 8 * HOUR + offsetDays * 86400000).toISOString().slice(0, 10) + 'T00:00:00.000Z';
+  const tasks = [
+    { id: 'L1', title: 'Work', items: [
+      { id: 'a', title: 'Send Q3 report', status: 'needsAction', due: day(0), webViewLink: 'https://tasks.google.com/task/a' },
+      { id: 'b', title: 'Expense form', status: 'needsAction', due: day(-2), webViewLink: 'https://evil.example/x' },
+      { id: 'c', title: 'Plan offsite', status: 'needsAction', due: day(3) },
+      { id: 'd', title: 'Someday: learn Rust', status: 'needsAction' },
+      { id: 'e', title: 'Done already', status: 'completed', due: day(0) },
+    ] },
+    { id: 'L2', title: 'Home', items: [{ id: 'f', title: 'Call the dentist', status: 'needsAction', due: day(-1) }] },
+  ];
+  const env = makeEnv({ gmail: [], tasks, props: { CANVAS_TOKEN: undefined }, settings: { canvasUrl: '', linkedin: false, tasks: true } });
+  const s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.strictEqual(s.blocked, true);
+  assert.deepStrictEqual(s.items.map((i) => i.title), ['Expense form', 'Call the dentist', 'Send Q3 report'], 'oldest first');
+  assert.deepStrictEqual(s.items.map((i) => i.overdue), [true, true, false]);
+  assert.strictEqual(s.items[0].url, 'https://tasks.google.com/', 'only Google Tasks links are kept');
+  assert.strictEqual(s.items[2].url, 'https://tasks.google.com/task/a');
+  assert.strictEqual(s.items[1].list, 'Home');
+  assert.strictEqual(s.counts.tasks, 3);
+  const text = env.run('doGet({ parameter: { key: "secret", format: "text" } })').text;
+  assert.strictEqual(text, 'Blocked: Expense form (overdue). Call the dentist (overdue). Send Q3 report (due today).');
+});
+
+test('Tasks off means no Tasks calls, and a Tasks error keeps the last list', () => {
+  const off = makeEnv({ gmail: [], tasksError: 'should not be called', props: { CANVAS_TOKEN: undefined }, settings: { canvasUrl: '', linkedin: false } });
+  const s1 = JSON.parse(JSON.stringify(off.run('refresh()')));
+  assert.strictEqual(s1.blocked, false);
+  assert.deepStrictEqual(s1.errors, []);
+
+  const prev = { items: [], tasks: [{ source: 'tasks', kind: 'task', title: 'Old task', day: '2026-01-01', overdue: true, at: '', url: 'https://tasks.google.com/' }] };
+  const env = makeEnv({ gmail: [], tasksError: 'Tasks API down', props: { CANVAS_TOKEN: undefined, PERSONAL_REPORT: JSON.stringify(prev) }, settings: { canvasUrl: '', linkedin: false, tasks: true } });
+  const s2 = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.deepStrictEqual(s2.items.map((i) => i.title), ['Old task'], 'an outage does not unblock');
+  assert.ok(s2.errors.some((e) => /^tasks: Tasks API down/.test(e)));
 });

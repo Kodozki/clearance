@@ -30,7 +30,7 @@ function render(state) {
     const n = items.length;
     if (testing && !n) {
       $('heading').textContent = 'Test block';
-      $('lead').textContent = "This is what you'll see while Canvas work or school email needs you. The test ends on its own in about a minute.";
+      $('lead').textContent = "This is what you'll see while something on your list needs you. The test ends on its own in about a minute.";
     } else {
       $('heading').textContent = n === 1 ? 'Finish this first' : 'Finish these ' + n + ' first';
       $('lead').textContent = 'This site opens again once each item below is handled. It checks again every time you open it.';
