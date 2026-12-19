@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Clearance",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Blocks YouTube, X and Instagram until your Canvas work, school email, job applications and LinkedIn replies are handled.",
   "permissions": [
     "storage",

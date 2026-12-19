@@ -1,37 +1,50 @@
-# iPhone Shortcut
+# iPhone
 
-When you open the YouTube, X or Instagram app, this automation asks the hub whether you have work. If you do, it shows why in a notification and sends you back to the Home Screen.
+Two shortcuts work together:
+
+- **Clearance Check** asks the hub whether you have work. If you do, it turns on the **Work** Focus (which you set up to hide your social apps), tells you what's left, and sends you back to the Home Screen. If you're clear, it turns the Work Focus off so the apps come back.
+- **Clearance Sync** runs Clearance Check without leaving the app you're in. It's for timed checks and for when you close a work app.
 
 You need the hub URL (ends in `/exec`) and the API key from the hub's setup.
 
-## Add the shortcut
+## 1. Add the shortcuts
 
-`phone/Clearance Check.shortcut` is a ready-made shortcut. Open it (on the Mac, or AirDrop it to the iPhone), tap **Add Shortcut**, and paste your hub URL and API key when it asks. If you add it on the Mac, iCloud syncs it to the iPhone.
+Open `phone/Clearance Check.shortcut` (on the Mac, or AirDrop it to the iPhone), tap **Add Shortcut**, and paste your hub URL and API key when it asks. Then open `phone/Clearance Sync.shortcut` and add it too. It asks for nothing. If you add them on the Mac, iCloud syncs them to the iPhone.
 
-To rebuild it: `python3 phone/build_shortcut.py unsigned.shortcut`, then `shortcuts sign -m anyone -i unsigned.shortcut -o "phone/Clearance Check.shortcut"`.
+The first time Clearance Sync runs, iOS may ask whether it can run Clearance Check. Tap **Always Allow**.
 
-## Make the automation (on the iPhone)
+## 2. Set up the Work Focus (on the iPhone)
 
-Apple only lets you make automations on the phone itself.
+1. Open **Settings**, then **Focus**. If there's no **Work**, tap **+** and add it.
+2. Under **Notifications**, choose **Silence notifications from** and pick your social apps (TikTok, Instagram, X, YouTube and so on). This keeps your other notifications normal, including on your Mac if Focus is shared across devices.
+3. Under **Customize Screens**, pick a Home Screen page that leaves out your social apps. Put them on their own page first so it's easy to hide.
 
-1. Open **Shortcuts** and go to the **Automation** tab.
-2. Tap **+**, then choose **App**.
-3. Tap **Choose**, pick **YouTube**, **X** and **Instagram**, and leave **Is Opened** ticked.
-4. Pick **Run Immediately** and turn off **Notify When Run**. Tap **Next**.
-5. Pick the **Clearance Check** shortcut.
+## 3. Make the automations (on the iPhone)
 
-## Build it by hand instead
+Apple only lets you make automations on the phone itself. For each one: open **Shortcuts**, go to **Automation**, tap **+**, choose **Run Immediately**, and turn off **Notify When Run**.
 
-1. **Text**: your hub URL.
-2. **Text**: your API key.
-3. **Get Contents of URL**: the first Text + `?key=` + the second Text + `&format=text`.
-4. **If** *Contents of URL* **contains** `Blocked:`.
-5. Inside the If: **Show Notification** with *Contents of URL*, then **Go to Home Screen**.
+| When | Run |
+| --- | --- |
+| **App** is opened: your social apps (TikTok, Instagram, X, YouTube...) | Clearance Check |
+| **App** is closed: your work apps (Canvas, Gmail, LinkedIn...) | Clearance Sync |
+| **Time of Day**: a few times, like 9 AM, 1 PM, 5 PM | Clearance Sync |
+| **Time of Day**: your free time, like 10 PM | Clearance Sync |
+
+The closed-app automation is what brings your apps back right after you finish work. The timed ones catch up when you haven't opened anything.
 
 ## Try it
 
-Open YouTube. If you have work, you'll land back on the Home Screen with something like:
+Open TikTok. If you have work, you'll land back on the Home Screen, your social apps will be hidden, and you'll see something like:
 
 > Blocked: BIRD 101 Rank every pigeon on Library Walk due in 3h. SNAX 12 Essay: Is a hot dog a sandwich? due in 20h. Plus 2 more.
 
-If you're clear, YouTube opens normally. The check takes about a second, and it only re-checks Canvas when the hub's 10-minute timer runs. To see a change right away, add `&refresh=1` to the link in step 1. That makes the check a few seconds slower.
+Hidden apps can still be opened from search or the App Library. When you do, Clearance Check runs and sends you back. To see your list any time, add Clearance Check to your Home Screen and tap it.
+
+## Rebuild
+
+```
+python3 phone/build_shortcut.py check.shortcut
+python3 phone/build_shortcut.py sync.shortcut --sync
+shortcuts sign -m anyone -i check.shortcut -o "phone/Clearance Check.shortcut"
+shortcuts sign -m anyone -i sync.shortcut -o "phone/Clearance Sync.shortcut"
+```

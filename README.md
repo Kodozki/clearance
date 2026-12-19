@@ -67,11 +67,14 @@ Stay signed in to Canvas and LinkedIn in Chrome so the extension can read them.
 
 ### 3. iPhone (optional)
 
-1. Send `phone/Clearance Check.shortcut` to your iPhone (AirDrop works) and open it. Tap **Add Shortcut**, then paste your hub URL and API key when it asks.
-2. In the Shortcuts app, go to **Automation**, tap **+**, and choose **App**.
-3. Pick **YouTube**, **X** and **Instagram**, and leave **Is Opened** ticked.
-4. Choose **Run Immediately**, turn off **Notify When Run**, and tap **Next**.
-5. Pick **Clearance Check**.
+1. Open `phone/Clearance Check.shortcut` and add it, pasting your hub URL and API key. Then add `phone/Clearance Sync.shortcut`.
+2. In **Settings > Focus**, set up **Work** to silence your social apps and hide the Home Screen page they're on.
+3. In **Shortcuts > Automation**, make these, each with **Run Immediately** and **Notify When Run** off:
+   - Social apps **opened** run **Clearance Check**.
+   - Work apps like Canvas and Gmail **closed** run **Clearance Sync**.
+   - A few **times of day**, plus your free time, run **Clearance Sync**.
+
+While you're blocked your social apps are hidden, and opening one anyway sends you back with what's left. Once you're clear they come back. Details are in [docs/iphone-shortcut.md](docs/iphone-shortcut.md).
 
 ### 4. Separate school inbox (optional)
 

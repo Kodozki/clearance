@@ -1,6 +1,6 @@
 {
   "name": "clearance",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Blocks YouTube, X and Instagram until your schoolwork, job applications and LinkedIn replies are handled.",
   "scripts": {
