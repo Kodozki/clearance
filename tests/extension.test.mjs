@@ -1,12 +1,18 @@
 // Tests the Chrome extension's block rule and polling with a fake chrome API.
 import test from 'node:test';
 import assert from 'node:assert';
-import { blockRule, hubRequestUrl, isValidHubUrl, SITES } from '../extension/lib.js';
+import {
+  blockRule, hubRequestUrl, isValidHubUrl, SITES, cleanSites, siteFromInput, hostMatches, baseDomain, rankHistory, siteOrigins,
+} from '../extension/lib.js';
 
 const PAGE = 'chrome-extension://abc/blocked.html';
 
-function redirectFor(url) {
-  const rule = blockRule(PAGE);
+// Acts like Chrome: requestDomains matches the host or any subdomain of it,
+// and the regex is case-insensitive unless the rule says otherwise.
+function redirectFor(url, sites) {
+  const rule = blockRule(PAGE, sites);
+  const host = new URL(url).hostname;
+  if (!rule.condition.requestDomains.some((d) => host === d || host.endsWith('.' + d))) return null;
   const re = new RegExp(rule.condition.regexFilter, rule.condition.isUrlFilterCaseSensitive ? '' : 'i');
   if (!re.test(url)) return null;
   // Chrome's \0 is the whole match, like $& in JS.
@@ -48,6 +54,53 @@ test('only whole pages are blocked so Canvas video embeds still play', () => {
   const rule = blockRule(PAGE);
   assert.deepStrictEqual(rule.condition.resourceTypes, ['main_frame']);
   assert.deepStrictEqual(rule.condition.requestDomains, SITES);
+});
+
+test('block rule uses your own site list', () => {
+  const sites = ['reddit.com', 'tiktok.com'];
+  assert.strictEqual(redirectFor('https://old.reddit.com/r/all', sites), PAGE + '#https://old.reddit.com/r/all');
+  assert.strictEqual(redirectFor('https://www.tiktok.com/@a', sites), PAGE + '#https://www.tiktok.com/@a');
+  assert.strictEqual(redirectFor('https://www.youtube.com/', sites), null);
+  assert.strictEqual(redirectFor('https://notreddit.com/', sites), null);
+});
+
+test('site list cleaning', () => {
+  assert.deepStrictEqual(cleanSites(undefined), SITES);
+  assert.deepStrictEqual(cleanSites([]), []);
+  assert.deepStrictEqual(cleanSites(['https://www.Reddit.com/r/x', 'reddit.com', 'not a site', 'twitch.tv', 'javascript:alert(1)']), ['reddit.com', 'twitch.tv']);
+  assert.strictEqual(cleanSites(Array.from({ length: 60 }, (_, i) => 's' + i + '.com')).length, 40);
+  assert.strictEqual(siteFromInput('m.youtube.com/watch?v=1'), 'm.youtube.com');
+  assert.strictEqual(siteFromInput('localhost'), null);
+  assert.strictEqual(siteFromInput('ftp://files.example.com'), null);
+  assert.ok(hostMatches('m.youtube.com', ['youtube.com']));
+  assert.ok(!hostMatches('notyoutube.com', ['youtube.com']));
+  assert.deepStrictEqual(siteOrigins(['a.com']), ['https://*.a.com/*', 'http://*.a.com/*']);
+});
+
+test('history suggestions put time sinks first and skip work sites', () => {
+  assert.strictEqual(baseDomain('m.old.reddit.com'), 'reddit.com');
+  assert.strictEqual(baseDomain('www.bbc.co.uk'), 'bbc.co.uk');
+  const items = [
+    { url: 'https://www.reddit.com/r/nba', visitCount: 5 },
+    { url: 'https://old.reddit.com/', visitCount: 4 },
+    { url: 'https://www.tiktok.com/', visitCount: 3 },
+    { url: 'https://cooking.example.com/', visitCount: 40 },
+    { url: 'https://mail.google.com/mail/u/0/', visitCount: 200 },
+    { url: 'https://canvas.ucsd.edu/courses/1', visitCount: 90 },
+    { url: 'https://tritonlink.ucsd.edu/', visitCount: 30 },
+    { url: 'https://www.youtube.com/watch?v=1', visitCount: 70 },
+    { url: 'https://www.linkedin.com/feed/', visitCount: 50 },
+    { url: 'https://rare.example.org/', visitCount: 1 },
+    { url: 'http://192.168.1.1/', visitCount: 20 },
+    { url: 'chrome://settings', visitCount: 20 },
+    { url: 'not a url', visitCount: 20 },
+  ];
+  const found = rankHistory(items, SITES, ['canvas.ucsd.edu', 'ucsd.edu']);
+  assert.deepStrictEqual(found, [
+    { domain: 'reddit.com', visits: 9, suggested: true },
+    { domain: 'tiktok.com', visits: 3, suggested: true },
+    { domain: 'example.com', visits: 40, suggested: false },
+  ]);
 });
 
 test('hub URL helpers', () => {
@@ -124,6 +177,23 @@ test('poll turns the block on and off, and going offline keeps the last state', 
   assert.ok(!chrome.rules.has(1), 'unblocked once clear');
   assert.strictEqual(chrome.badge.text, '');
   assert.strictEqual(s2.lastError, null);
+});
+
+test('the block follows your saved site list and updates when you edit it', async () => {
+  const store = { status: { blocked: true, items: [{ kind: 'due' }] }, sites: ['reddit.com'] };
+  globalThis.chrome = fakeChrome(store);
+  const { applyBlock, reapply } = await import('../extension/background.js?sites' + Date.now());
+  await applyBlock(true, 1);
+  assert.deepStrictEqual(chrome.rules.get(1).condition.requestDomains, ['reddit.com']);
+  store.sites = ['reddit.com', 'twitch.tv'];
+  await reapply();
+  assert.deepStrictEqual(chrome.rules.get(1).condition.requestDomains, ['reddit.com', 'twitch.tv']);
+  store.sites = [];
+  await reapply();
+  assert.ok(!chrome.rules.has(1), 'an empty list blocks nothing');
+  delete store.sites;
+  await reapply();
+  assert.deepStrictEqual(chrome.rules.get(1).condition.requestDomains, SITES, 'no saved list means the defaults');
 });
 
 test('poll does nothing harmful before setup', async () => {

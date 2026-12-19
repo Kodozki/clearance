@@ -1,6 +1,6 @@
 # Clearance
 
-Clearance blocks YouTube, X and Instagram until you've actually done your work, then unblocks them. It checks Canvas, your school email, your daily job applications and your LinkedIn replies on its own, so there's no box to tick to get around it. It works in Chrome on a laptop and on an iPhone, and it's free to run.
+Clearance blocks the sites you pick (YouTube, X and Instagram to start) until you've actually done your work, then unblocks them. It checks Canvas, your school email, your daily job applications and your LinkedIn replies on its own, so there's no box to tick to get around it. It works in Chrome on a laptop and on an iPhone, and it's free to run.
 
 ![Blocked page](docs/blocked.jpg)
 
@@ -17,6 +17,8 @@ If nothing you turned on needs attention, the sites are open.
 
 **Streak:** each day you clear your whole list counts toward a streak, shown in the popup, on the blocked page and in the iPhone notification. Free time doesn't count, and missing a day starts it over.
 
+**Blocked sites:** YouTube, X and Instagram are on the list to start. In settings you can remove them, add any site, or click **Suggest from my history**. That looks at the last 30 days of your Chrome history on your own computer and lists the sites you visit most. Known time sinks like Reddit or Twitch come checked, and work sites like Gmail, Canvas and LinkedIn are never suggested.
+
 You can also pick a **free time**, like 10 PM. From then until midnight nothing blocks, even if your list isn't done, and blocking starts again the next day.
 
 ## How it works
@@ -30,7 +32,7 @@ You can also pick a **free time**, like 10 PM. From then until midnight nothing 
 ```
 
 - **Hub** (`backend/hub`): a Google Apps Script web app that runs in your own Google account. Every 10 minutes it checks your Gmail, merges in what the extension and school reporter sent, and saves one answer: blocked or clear. If a source fails, it keeps that source's last answer instead of unblocking.
-- **Chrome extension** (`extension`): reads Canvas and LinkedIn through your normal logins, sends what it found to the hub, and turns a redirect rule on or off. Only full YouTube, X and Instagram pages are blocked, so videos embedded in Canvas still play. Losing Wi-Fi doesn't unblock anything.
+- **Chrome extension** (`extension`): reads Canvas and LinkedIn through your normal logins, sends what it found to the hub, and turns a redirect rule on or off. Only full pages on your blocked sites are blocked, so YouTube videos embedded in Canvas still play. Losing Wi-Fi doesn't unblock anything.
 - **School reporter** (`backend/school`, optional): for people whose school email is a separate Google account. Every 5 minutes it sends your unread school mail to the hub.
 - **iPhone Shortcut** (`phone/Clearance Check.shortcut`): runs when you open the YouTube, X or Instagram app, asks the hub, and sends you back to the Home Screen with the reason if you're blocked.
 

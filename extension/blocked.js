@@ -1,11 +1,21 @@
-import { clockLabel } from './lib.js';
+import { clockLabel, cleanSites, hostMatches } from './lib.js';
 import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, isTesting } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
 // The block rule puts the page you tried to open in the hash.
 const original = location.hash.slice(1);
-const safeOriginal = /^https:\/\/([a-z0-9-]+\.)*(youtube\.com|x\.com|twitter\.com|instagram\.com)([/?#]|$)/i.test(original) ? original : '';
+// Only send you back to one of your blocked sites, never anywhere else.
+const { sites } = globalThis.chrome && chrome.storage ? await chrome.storage.local.get(['sites']) : {};
+function isBlockedSite(url) {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) && hostMatches(u.hostname, cleanSites(sites));
+  } catch (err) {
+    return false;
+  }
+}
+const safeOriginal = isBlockedSite(original) ? original : '';
 const siteName = safeOriginal ? new URL(safeOriginal).hostname.replace(/^www\./, '') : '';
 
 function render(state) {
@@ -63,7 +73,7 @@ async function checkNow() {
 $('check').addEventListener('click', checkNow);
 
 $('continue').addEventListener('click', () => {
-  location.href = safeOriginal || 'https://www.youtube.com/';
+  location.href = safeOriginal || 'https://www.google.com/';
 });
 
 // Check as soon as the page opens. If everything is done, go on to the

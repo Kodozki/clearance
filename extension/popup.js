@@ -15,7 +15,7 @@ function render(state) {
     pill.className = 'pill ' + (status.blocked ? 'blocked' : 'clear');
     pill.textContent = status.blocked ? 'Blocked' : 'Clear';
     $('summary').textContent = status.blocked
-      ? 'YouTube, X and Instagram are blocked. Handle these and they open again.'
+      ? 'Your blocked sites are closed. Handle these and they open again.'
       : 'Everything on your list is handled.';
     if (status.freeAfter) {
       pill.textContent = 'Free time';
@@ -27,7 +27,7 @@ function render(state) {
   if (isTesting(state)) {
     pill.className = 'pill blocked';
     pill.textContent = 'Test block on';
-    $('summary').textContent = 'Try opening x.com, youtube.com or instagram.com. The test ends in about a minute.';
+    $('summary').textContent = 'Try opening one of your blocked sites. The test ends in about a minute.';
   }
   $('checked').textContent = state.configured ? 'Checked ' + ago(state.lastOkAt) : '';
   const problems = [];

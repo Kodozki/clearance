@@ -25,12 +25,44 @@
     label.check { display: flex; gap: 10px; align-items: center; }
     .row { display: flex; gap: 14px; align-items: center; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); }
     .ok { color: var(--green); font-size: 13px; }
+    .sites { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+    .sites li { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border: 1px solid var(--line); background: var(--card); font-family: var(--mono); font-size: 12.5px; }
+    .sites li.empty { border-style: dashed; color: var(--muted); padding-right: 10px; }
+    .sites button { padding: 0 6px; font-size: 14px; line-height: 18px; background: none; border: none; color: var(--muted); clip-path: none; }
+    .sites button:hover { color: var(--red); background: none; }
+    .addrow { display: flex; gap: 10px; margin-top: 14px; }
+    .addrow input { flex: 1; }
+    .suggest { margin-top: 22px; }
+    .suggestions { list-style: none; padding: 0; margin: 14px 0 12px; border-top: 1px solid var(--line); }
+    .suggestions li { border-bottom: 1px solid var(--line); }
+    .suggestions label { display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 2px; font-weight: 400; cursor: pointer; }
+    .suggestions .domain { font-family: var(--mono); font-size: 13px; flex: 1; }
+    .suggestions .visits { color: var(--muted); font-size: 12.5px; }
+    .suggestions .tag { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--amber); }
+    .suggestions li.none { color: var(--muted); padding: 10px 2px; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <main>
     <h1>Clearance settings</h1>
-    <p>YouTube, X and Instagram stay blocked until everything you turn on below is handled. Leave a box empty to skip that check.</p>
+    <p>Your blocked sites stay closed until everything you turn on below is handled. Leave a box empty to skip that check.</p>
+
+    <h2>Blocked sites</h2>
+    <ul class="sites" id="sites"></ul>
+    <div class="addrow">
+      <input type="text" id="newSite" placeholder="reddit.com" autocomplete="off" spellcheck="false">
+      <button id="addSite">Add</button>
+    </div>
+    <p class="hint">Subdomains count too, so youtube.com also covers m.youtube.com. Changes here save right away.</p>
+    <p class="error hidden" id="siteError"></p>
+
+    <div class="suggest">
+      <button id="suggest">Suggest from my history</button>
+      <p class="hint">Looks at the last 30 days of Chrome history and lists the sites you visit most. It stays on this computer.</p>
+      <ul class="suggestions hidden" id="suggestions"></ul>
+      <button class="primary hidden" id="addChecked">Add checked sites</button>
+    </div>
 
     <h2>Your hub</h2>
     <p class="hint" style="margin-top:12px">Both come from the hub script you set up. See the setup guide.</p>

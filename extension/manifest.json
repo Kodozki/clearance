@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Clearance",
-  "version": "0.7.0",
-  "description": "Blocks YouTube, X and Instagram until your Canvas work, school email, job applications and LinkedIn replies are handled.",
+  "version": "0.8.0",
+  "description": "Blocks the sites you pick, like YouTube, X and Instagram, until your Canvas work, school email, job applications and LinkedIn replies are handled.",
   "permissions": [
     "storage",
     "alarms",
@@ -45,14 +45,15 @@
         "styles.css"
       ],
       "matches": [
-        "*://*.youtube.com/*",
-        "*://*.x.com/*",
-        "*://*.twitter.com/*",
-        "*://*.instagram.com/*"
+        "<all_urls>"
       ]
     }
   ],
   "optional_host_permissions": [
-    "https://*/*"
+    "https://*/*",
+    "http://*/*"
+  ],
+  "optional_permissions": [
+    "history"
   ]
 }

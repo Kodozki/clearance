@@ -1,8 +1,12 @@
 // Pure helpers shared by the background worker, options page and tests.
 
+// The sites blocked until you set your own list in settings.
 export const SITES = ['youtube.com', 'x.com', 'twitter.com', 'instagram.com'];
+export const MAX_SITES = 40;
 export const RULE_ID = 1;
-export function blockRule(blockedPageUrl) {
+
+/** The rule that sends whole pages on your blocked sites to the blocked page. */
+export function blockRule(blockedPageUrl, sites = SITES) {
   return {
     id: RULE_ID,
     priority: 1,
@@ -13,13 +17,109 @@ export function blockRule(blockedPageUrl) {
       redirect: { regexSubstitution: blockedPageUrl + '#\\0' },
     },
     condition: {
-      regexFilter: '^https?://([a-z0-9-]+\\.)*(youtube\\.com|x\\.com|twitter\\.com|instagram\\.com)([/?#].*)?$',
-      isUrlFilterCaseSensitive: false,
-      requestDomains: SITES,
+      regexFilter: '^https?://.*$',
+      // requestDomains also matches every subdomain, like m.youtube.com.
+      requestDomains: sites,
       // Only whole pages. YouTube videos embedded in Canvas still play.
       resourceTypes: ['main_frame'],
     },
   };
+}
+
+/** "https://www.Reddit.com/r/x" or "reddit.com" -> "reddit.com". null if it is not a site. */
+export function siteFromInput(value) {
+  let text = String(value || '').trim().toLowerCase();
+  if (!text) return null;
+  if (!/^[a-z]+:\/\//.test(text)) text = 'https://' + text;
+  try {
+    const u = new URL(text);
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const host = u.hostname.replace(/^www\./, '');
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(host) ? host : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+/** Cleans a saved site list. A missing list means the defaults. */
+export function cleanSites(list) {
+  if (!Array.isArray(list)) return SITES.slice();
+  const out = [];
+  for (const item of list) {
+    const site = siteFromInput(item);
+    if (site && !out.includes(site)) out.push(site);
+  }
+  return out.slice(0, MAX_SITES);
+}
+
+/** True when host is one of the sites or a subdomain of one. */
+export function hostMatches(host, sites) {
+  host = String(host || '').toLowerCase();
+  return sites.some((s) => host === s || host.endsWith('.' + s));
+}
+
+/* ---------- suggestions from your Chrome history ---------- */
+
+// Sites that are usually a time sink. Found in your history, they are
+// suggested first and come checked.
+export const DISTRACTING = [
+  'reddit.com', 'tiktok.com', 'facebook.com', 'twitch.tv', 'netflix.com', 'hulu.com', 'disneyplus.com',
+  'max.com', 'primevideo.com', 'crunchyroll.com', 'pinterest.com', 'tumblr.com', 'snapchat.com', '9gag.com',
+  'threads.net', 'bsky.app', 'kick.com', 'espn.com', 'bleacherreport.com', 'nba.com', 'imgur.com',
+  'buzzfeed.com', 'roblox.com', 'chess.com', 'poki.com', 'coolmathgames.com', 'vimeo.com', 'dailymotion.com',
+  'x.com', 'twitter.com', 'youtube.com', 'instagram.com',
+];
+
+// Sites you need for work. Never suggested, however often you visit them.
+export const NEVER_SUGGEST = [
+  'google.com', 'gmail.com', 'linkedin.com', 'github.com', 'stackoverflow.com', 'wikipedia.org',
+  'instructure.com', 'canvas.com', 'microsoft.com', 'office.com', 'live.com', 'apple.com', 'icloud.com',
+  'notion.so', 'notion.com', 'zoom.us', 'slack.com', 'claude.ai', 'anthropic.com', 'chatgpt.com', 'openai.com',
+  'overleaf.com', 'handshake.com', 'joinhandshake.com', 'indeed.com', 'glassdoor.com', 'greenhouse.io',
+  'lever.co', 'myworkdayjobs.com', 'workday.com', 'grammarly.com', 'quizlet.com', 'chegg.com', 'figma.com',
+  'localhost',
+];
+
+const SECOND_LEVEL = ['co', 'com', 'ac', 'gov', 'edu', 'org', 'net'];
+
+/** "m.old.reddit.com" -> "reddit.com", "bbc.co.uk" stays "bbc.co.uk". */
+export function baseDomain(host) {
+  const parts = String(host || '').toLowerCase().split('.').filter(Boolean);
+  if (parts.length <= 2) return parts.join('.');
+  const keep = parts[parts.length - 1].length === 2 && SECOND_LEVEL.includes(parts[parts.length - 2]) ? 3 : 2;
+  return parts.slice(-keep).join('.');
+}
+
+/**
+ * Turns chrome.history items into site suggestions, most likely first.
+ * skip holds sites you need, like your Canvas address and school domain.
+ */
+export function rankHistory(items, sites, skip = [], limit = 12) {
+  const visits = {};
+  for (const it of items || []) {
+    let host;
+    try {
+      const u = new URL(it.url);
+      if (!/^https?:$/.test(u.protocol)) continue;
+      host = u.hostname;
+    } catch (err) {
+      continue;
+    }
+    if (/^\d+(\.\d+){3}$/.test(host) || !host.includes('.')) continue;
+    const domain = baseDomain(host);
+    visits[domain] = (visits[domain] || 0) + Math.max(1, Number(it.visitCount) || 1);
+  }
+  const never = NEVER_SUGGEST.concat(skip.filter(Boolean).map(baseDomain));
+  return Object.entries(visits)
+    .filter(([d, n]) => n >= 3 && !hostMatches(d, sites) && !hostMatches(d, never) && !/\.(edu|gov)$/.test(d))
+    .map(([domain, n]) => ({ domain, visits: n, suggested: DISTRACTING.includes(domain) }))
+    .sort((a, b) => (b.suggested - a.suggested) || (b.visits - a.visits))
+    .slice(0, limit);
+}
+
+/** The permission patterns Chrome needs before it can redirect a site. */
+export function siteOrigins(sites) {
+  return sites.flatMap((s) => ['https://*.' + s + '/*', 'http://*.' + s + '/*']);
 }
 
 export function hubRequestUrl(hubUrl, apiKey, refresh) {

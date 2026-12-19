@@ -2,12 +2,12 @@
 // Every 5 minutes it reads Canvas and LinkedIn through your normal logins
 // (whichever are turned on in settings), sends what it found to the hub, then
 // asks the hub whether there is work to attend to and turns the redirect rule
-// for YouTube, X and Instagram on or off.
+// for your blocked sites on or off.
 
 import {
   RULE_ID, blockRule, hubRequestUrl, canvasItems, canvasPaths, COUNT_ANNOUNCEMENTS,
   LINKEDIN_BASE, profileUrn, linkedinConversationsPath, conversationList, linkedinItems,
-  cleanSettings, LEGACY_SETTINGS,
+  cleanSettings, LEGACY_SETTINGS, cleanSites,
 } from './lib.js';
 
 const POLL_MINUTES = 5;
@@ -35,9 +35,11 @@ async function setBlock(blocked, count) {
 }
 
 export async function applyBlock(blocked, count) {
+  const { sites } = await chrome.storage.local.get(['sites']);
+  const list = cleanSites(sites);
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: [RULE_ID],
-    addRules: blocked ? [blockRule(chrome.runtime.getURL('blocked.html'))] : [],
+    addRules: blocked && list.length ? [blockRule(chrome.runtime.getURL('blocked.html'), list)] : [],
   });
   await chrome.action.setBadgeBackgroundColor({ color: '#B3261E' });
   await chrome.action.setBadgeText({ text: blocked ? String(Math.min(count || 1, 99)) : '' });
@@ -171,6 +173,12 @@ export async function poll(refresh = false) {
   return chrome.storage.local.get(null);
 }
 
+/** Puts the current block on the new site list right after you edit it. */
+export async function reapply() {
+  const { status } = await chrome.storage.local.get(['status']);
+  await setBlock(!!(status && status.blocked), status && status.items && status.items.length);
+}
+
 function startTimer() {
   chrome.alarms.create('poll', { periodInMinutes: POLL_MINUTES });
 }
@@ -209,5 +217,6 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes.hubUrl || changes.apiKey || changes.settings)) poll(true);
+    else if (area === 'local' && changes.sites) reapply();
   });
 }
