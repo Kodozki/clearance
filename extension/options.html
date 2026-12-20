@@ -34,6 +34,11 @@
     .projects input[type=text] { background: var(--bg); }
     .projects input[type=number] { width: 80px; background: var(--bg); }
     .projects .remove { padding: 6px 10px; }
+    .worklist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
+    .worklist li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+    .worklist .site { font-family: var(--mono); font-size: 12.5px; }
+    .worklist .mins { color: var(--muted); }
+    .worklist button { margin-left: auto; padding: 3px 8px; font-size: 11px; }
     .sites { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
     .sites li { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border: 1px solid var(--line); background: var(--card); font-family: var(--mono); font-size: 12.5px; }
     .sites li.empty { border-style: dashed; color: var(--muted); padding-right: 10px; }
@@ -114,10 +119,29 @@
     <label class="check"><input type="checkbox" id="tasks"> Block until today's Google Tasks are done</label>
     <p class="hint">Uses Google Tasks in the hub's Google account, the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks due today or earlier block until you check them off. Tasks with no date never block.</p>
 
+    <h2>Work time</h2>
+    <label for="workMinutes">Minutes of work each day</label>
+    <input type="number" id="workMinutes" min="0" max="720" step="15">
+    <p class="hint">Counts time on work sites in Chrome, with nothing to set up. Google Docs, Figma, GitHub, Notion, Canvas, school sites and a few hundred other work tools count. Your blocked sites never do. Time only counts while the site is the tab in front and you are active. 0 turns this off.</p>
+    <div class="hidden" id="workToday">
+      <p class="hint" id="workTodayTitle"></p>
+      <ul class="worklist" id="workList"></ul>
+    </div>
+    <label for="workSites">Also counts as work</label>
+    <input type="text" id="workSites" placeholder="intranet.yourcompany.com, mytool.io" autocomplete="off" spellcheck="false">
+    <label for="notWorkSites">Never counts as work</label>
+    <input type="text" id="notWorkSites" placeholder="mail.google.com" autocomplete="off" spellcheck="false">
+    <p class="hint">Separated by commas. Subdomains count too.</p>
+
     <h2>Projects</h2>
     <p class="hint">Block until you have worked on something today. Paste a link to a Figma file, a Google Doc, Sheet or Slides, a GitHub repo, or any other site you work in.</p>
     <ul class="projects" id="projects"></ul>
-    <button id="addProject">Add a project</button>
+    <div class="addrow">
+      <button id="addProject">Add a project</button>
+      <button id="suggestProjects">Suggest from my history</button>
+    </div>
+    <ul class="suggestions hidden" id="projectSuggestions"></ul>
+    <button class="primary hidden" id="addSuggested">Add checked projects</button>
     <p class="hint">Time counts only while the project is the tab in front, Chrome is the app in front, and you have used the mouse or keyboard in the last 2 minutes. "Any change today" also sees work done in the Figma desktop app.</p>
     <div class="hidden" id="figmaRow">
       <label for="figmaToken">Figma access token</label>

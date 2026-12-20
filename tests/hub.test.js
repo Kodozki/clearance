@@ -533,11 +533,11 @@ test('settings from the extension are checked, saved and used', () => {
   delete env.store.SETTINGS;
   const reply = post(env, { key: 'secret', source: 'settings', settings: {
     canvasUrl: 'https://canvas.example.edu/', schoolDomain: '@Example.edu', ignoreSenders: ['news@example.edu', 'bad sender!'],
-    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '',
+    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [],
   } });
   assert.deepStrictEqual(reply, { ok: true, settings: {
     canvasUrl: 'https://canvas.example.edu', schoolDomain: 'example.edu', ignoreSenders: ['news@example.edu'],
-    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '',
+    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [],
   } });
   const got = JSON.parse(env.run('doGet({ parameter: { key: "secret", settings: "1" } })').text);
   assert.strictEqual(got.settings.schoolDomain, 'example.edu', 'the school script can read them');
@@ -545,7 +545,7 @@ test('settings from the extension are checked, saved and used', () => {
 
   // a bad value falls back to the default instead of breaking the hub
   const bad = post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'javascript:alert(1)', dailyApplications: 500, timeZone: '../../x', linkedin: 'yes' } });
-  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '' });
+  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [] });
 
   // Canvas links must be on your own Canvas
   post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'https://canvas.example.edu' } });
@@ -842,4 +842,20 @@ test('projects: the hub and the extension work out the same keys and clean the s
   assert.deepStrictEqual(ext.map((p) => [p.goal, p.minutes]), [['edit', 30], ['time', 30]], 'no duplicates, websites are time only, minutes kept sensible');
   const hub = JSON.parse(JSON.stringify(env.run('cleanProjects_(' + JSON.stringify(raw) + ')')));
   assert.deepStrictEqual(hub.map((p) => [p.goal, p.minutes]), [['edit', 30], ['time', 30]]);
+});
+
+test('work time blocks until the day\'s minutes are reached', () => {
+  const env = makeEnv({ gmail: [], props: { CANVAS_TOKEN: undefined }, settings: { canvasUrl: '', linkedin: false, workMinutes: 90 } });
+  const today = env.run('dayKey_(new Date())');
+  let s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.deepStrictEqual(s.items.map((i) => [i.title, i.detail, i.goal]), [['Work time', '0 of 90 min', 'work']]);
+  assert.ok(s.errors.some((e) => /projects: no report yet/.test(e)));
+  post(env, { key: 'secret', source: 'projects', day: today, minutes: {}, edited: {}, work: 40 });
+  assert.strictEqual(JSON.parse(env.store.STATUS).items[0].detail, '40 of 90 min');
+  post(env, { key: 'secret', source: 'projects', day: today, minutes: {}, edited: {}, work: 'lots' });
+  assert.strictEqual(JSON.parse(env.store.STATUS).items[0].detail, '0 of 90 min', 'a bad number counts as nothing');
+  post(env, { key: 'secret', source: 'projects', day: today, minutes: {}, edited: {}, work: 90 });
+  assert.strictEqual(JSON.parse(env.store.STATUS).blocked, false);
+  const cleaned = JSON.parse(JSON.stringify(env.run('cleanSettings_({ workMinutes: 30, workSites: "Intranet.acme.co, bad", notWorkSites: ["https://www.mail.google.com/x"] })')));
+  assert.deepStrictEqual([cleaned.workMinutes, cleaned.workSites, cleaned.notWorkSites], [30, ['intranet.acme.co'], ['mail.google.com']]);
 });

@@ -149,6 +149,9 @@ export const DEFAULT_SETTINGS = {
   freeAfter: '', // like "22:00". From then until midnight nothing blocks. Empty means never.
   projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
   githubUser: '', // your GitHub username, for GitHub projects
+  workMinutes: 0, // minutes on work sites each day. 0 turns this off.
+  workSites: [], // more sites that count as work
+  notWorkSites: [], // sites that never count as work
 };
 
 // Versions before 0.5 were built for UCSD with these choices baked in, so an
@@ -197,6 +200,10 @@ export function cleanSettings(raw) {
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
   out.projects = cleanProjects(raw.projects);
   if (/^[A-Za-z0-9-]{1,39}$/.test(String(raw.githubUser || ''))) out.githubUser = raw.githubUser;
+  const w = Number(raw.workMinutes);
+  if (Number.isInteger(w) && w >= 0 && w <= 720) out.workMinutes = w;
+  out.workSites = cleanHosts(raw.workSites || []);
+  out.notWorkSites = cleanHosts(raw.notWorkSites || []);
   return out;
 }
 
@@ -471,7 +478,7 @@ export function dayIn(date, timeZone) {
  */
 export function addProjectMinute(progress, projects, tabUrl, day) {
   const next = progress && progress.day === day
-    ? { day, minutes: { ...progress.minutes }, edited: { ...progress.edited } }
+    ? { ...progress, minutes: { ...progress.minutes }, edited: { ...progress.edited } }
     : { day, minutes: {}, edited: {} };
   for (const project of projects) {
     if (project.goal !== 'time' || !tabMatchesProject(tabUrl, project)) continue;
@@ -493,4 +500,165 @@ export function githubWorkedToday(activity, login, day, timeZone) {
   const me = String(login || '').toLowerCase();
   return (activity || []).some((a) => a && a.actor && String(a.actor.login).toLowerCase() === me
     && GITHUB_WORK.includes(a.activity_type) && a.timestamp && dayIn(new Date(a.timestamp), timeZone) === day);
+}
+
+/* ---------- work time (any work site counts, no list to keep up) ---------- */
+
+// Sites that count as work for almost everyone. A subdomain counts too, so
+// figma.com also covers www.figma.com. Anything on your blocked list never
+// counts, and you can add or remove sites in settings.
+export const WORK_SITES = [
+  // Google and Microsoft work apps
+  'docs.google.com', 'drive.google.com', 'calendar.google.com', 'mail.google.com', 'meet.google.com',
+  'classroom.google.com', 'keep.google.com', 'scholar.google.com', 'colab.research.google.com', 'sites.google.com',
+  'tasks.google.com', 'script.google.com', 'cloud.google.com', 'console.cloud.google.com', 'analytics.google.com', 'ads.google.com',
+  'office.com', 'office365.com', 'sharepoint.com', 'outlook.com', 'outlook.live.com', 'onedrive.live.com', 'teams.microsoft.com',
+  'onenote.com', 'learn.microsoft.com', 'azure.microsoft.com', 'portal.azure.com', 'icloud.com',
+  // design
+  'figma.com', 'canva.com', 'miro.com', 'mural.co', 'framer.com', 'webflow.com', 'sketch.com', 'adobe.com', 'behance.net',
+  'dribbble.com', 'invisionapp.com', 'zeplin.io', 'whimsical.com', 'excalidraw.com', 'lucid.app', 'lucidchart.com', 'spline.design',
+  'pitch.com', 'gamma.app', 'tldraw.com', 'penpot.app',
+  // writing, notes and docs
+  'notion.so', 'notion.site', 'coda.io', 'quip.com', 'dropbox.com', 'paper.dropbox.com', 'box.com', 'evernote.com', 'obsidian.md',
+  'roamresearch.com', 'craft.do', 'overleaf.com', 'grammarly.com', 'hemingwayapp.com', 'scrivener.com', 'zotero.org',
+  'mendeley.com', 'airtable.com', 'smartsheet.com', 'quizlet.com', 'ankiweb.net',
+  // code
+  'github.com', 'github.dev', 'gitlab.com', 'bitbucket.org', 'stackoverflow.com', 'stackexchange.com', 'replit.com', 'codesandbox.io',
+  'codepen.io', 'vercel.com', 'netlify.com', 'heroku.com', 'render.com', 'railway.app', 'supabase.com', 'firebase.google.com',
+  'aws.amazon.com', 'console.aws.amazon.com', 'developer.mozilla.org', 'npmjs.com', 'pypi.org', 'readthedocs.io', 'kaggle.com',
+  'huggingface.co', 'leetcode.com', 'hackerrank.com', 'codecademy.com', 'w3schools.com', 'geeksforgeeks.org', 'jupyter.org',
+  'docs.python.org', 'developer.apple.com', 'developer.android.com', 'expo.dev', 'docker.com', 'postman.com', 'sentry.io',
+  'datadoghq.com', 'cloudflare.com', 'digitalocean.com',
+  // project management and team chat
+  'atlassian.net', 'atlassian.com', 'trello.com', 'asana.com', 'linear.app', 'monday.com', 'clickup.com', 'basecamp.com',
+  'height.app', 'shortcut.com', 'jira.com', 'confluence.com', 'productboard.com', 'aha.io', 'slack.com', 'app.slack.com',
+  'zoom.us', 'loom.com', 'calendly.com', 'webex.com', 'gather.town', 'discord.com',
+  // AI assistants and research
+  'chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com', 'perplexity.ai', 'copilot.microsoft.com', 'wolframalpha.com',
+  'desmos.com', 'symbolab.com', 'chegg.com', 'jstor.org', 'arxiv.org', 'pubmed.ncbi.nlm.nih.gov', 'ncbi.nlm.nih.gov',
+  'researchgate.net', 'sciencedirect.com', 'springer.com', 'nature.com', 'ieee.org', 'acm.org', 'ssrn.com', 'semanticscholar.org',
+  // learning
+  'coursera.org', 'edx.org', 'udemy.com', 'khanacademy.org', 'brilliant.org', 'duolingo.com', 'instructure.com', 'canvas.net',
+  'blackboard.com', 'gradescope.com', 'piazza.com', 'edstem.org', 'campuswire.com', 'mcgraw-hill.com', 'pearson.com',
+  'webassign.net', 'perusall.com', 'turnitin.com', 'moodle.org', 'brightspace.com', 'd2l.com', 'schoology.com',
+  // business tools and job search
+  'hubspot.com', 'salesforce.com', 'force.com', 'zendesk.com', 'intercom.com', 'stripe.com', 'quickbooks.intuit.com', 'xero.com',
+  'shopify.com', 'mailchimp.com', 'docusign.com', 'typeform.com', 'surveymonkey.com', 'qualtrics.com', 'tableau.com',
+  'looker.com', 'mixpanel.com', 'amplitude.com', 'hotjar.com', 'semrush.com', 'wordpress.com', 'squarespace.com', 'wix.com',
+  'greenhouse.io', 'lever.co', 'myworkdayjobs.com', 'workday.com', 'handshake.com', 'joinhandshake.com', 'ashbyhq.com',
+  'smartrecruiters.com', 'icims.com', 'wellfound.com', 'indeed.com', 'glassdoor.com', 'levels.fyi',
+];
+
+export const MAX_WORK_SITE_EDITS = 50;
+
+function hostOf(url) {
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol)) return null;
+    return u.hostname.toLowerCase().replace(/^www\./, '');
+  } catch (err) {
+    return null;
+  }
+}
+
+function hostIn(host, list) {
+  return (list || []).some((d) => host === d || host.endsWith('.' + d));
+}
+
+/** "Mytool.com/app, https://intranet.co/x" -> ["mytool.com", "intranet.co"]. */
+export function cleanHosts(raw) {
+  const list = Array.isArray(raw) ? raw : String(raw || '').split(/[,\s]+/);
+  const out = [];
+  for (const item of list) {
+    const site = siteFromInput(String(item));
+    if (site && !out.includes(site)) out.push(site);
+    if (out.length >= MAX_WORK_SITE_EDITS) break;
+  }
+  return out;
+}
+
+/**
+ * Whether a page counts toward work time. In order: your blocked sites and
+ * "never work" list say no, your "also work" list, your projects, Canvas, your
+ * school or work email domain and any .edu site say yes, then the built-in
+ * list decides. Anything else does not count.
+ */
+export function isWorkUrl(url, settings, blockedSites) {
+  const host = hostOf(url);
+  if (!host) return false;
+  if (hostIn(host, settings.notWorkSites) || hostIn(host, blockedSites)) return false;
+  if (hostIn(host, settings.workSites)) return true;
+  if ((settings.projects || []).some((p) => tabMatchesProject(url, p))) return true;
+  const canvas = settings.canvasUrl && hostOf(settings.canvasUrl);
+  if (canvas && hostIn(host, [canvas])) return true;
+  if (settings.schoolDomain && hostIn(host, [settings.schoolDomain])) return true;
+  if (/\.edu$/.test(host)) return true;
+  return hostIn(host, WORK_SITES);
+}
+
+/** The site name work time is filed under, like "docs.google.com". */
+export function workHost(url) {
+  return hostOf(url);
+}
+
+/** Adds one minute of work time, keeping a per-site count so settings can show what counted. */
+export function addWorkMinute(progress, url, day) {
+  const host = workHost(url);
+  const same = progress && progress.day === day;
+  const next = same ? { ...progress, workHosts: { ...(progress.workHosts || {}) } } : { day, minutes: {}, edited: {}, workHosts: {} };
+  next.work = (same && progress.work ? progress.work : 0) + 1;
+  if (host && (host in next.workHosts || Object.keys(next.workHosts).length < 40)) next.workHosts[host] = (next.workHosts[host] || 0) + 1;
+  return next;
+}
+
+/* ---------- project suggestions from history ---------- */
+
+const TITLE_ENDINGS = /\s+[-–—|]\s+(Figma|Google Docs|Google Sheets|Google Slides|Google Forms|Google Drive)\s*$/i;
+
+/** A short name from a page title, like "Squad – Figma" -> "Squad". */
+function projectName(p, title) {
+  let t = String(title || '').trim();
+  if (p.type === 'github') return p.id.split('/')[1];
+  t = t.replace(TITLE_ENDINGS, '').trim();
+  return t.slice(0, 40) || p.label;
+}
+
+/** A clean link to the file or repo, without page positions or extra paths. */
+function projectLink(url, p) {
+  const u = new URL(/^https?:\/\//i.test(url) ? url : 'https://' + url);
+  if (p.type === 'github') return 'https://github.com/' + u.pathname.split('/').slice(1, 3).join('/');
+  if (p.type === 'gdoc') return 'https://docs.google.com' + u.pathname.split('/').slice(0, 4).join('/') + '/edit';
+  return 'https://www.figma.com' + u.pathname.split('/').slice(0, 3).join('/');
+}
+
+/**
+ * Figma files, Google Docs and GitHub repos you opened most in your history,
+ * skipping ones you already track. Each comes with a name from its page
+ * title and a suggested goal.
+ */
+export function suggestProjects(items, existing, opts = {}, limit = 6) {
+  const have = new Set((existing || []).map((p) => (parseProject(p.url) || {}).key));
+  const found = new Map();
+  for (const item of items || []) {
+    const p = parseProject(item.url);
+    if (!p || p.type === 'web' || have.has(p.key)) continue;
+    if (p.type === 'github' && /^(orgs|settings|notifications|marketplace|explore|topics|sponsors|features|login|pulls|issues|new|codespaces)$/i.test(p.id.split('/')[0])) continue;
+    const visits = item.visitCount || 1;
+    const f = found.get(p.key) || { visits: 0, best: 0, title: '', url: item.url, p };
+    f.visits += visits;
+    if (visits >= f.best && item.title) {
+      f.best = visits;
+      f.title = item.title;
+      f.url = item.url;
+    }
+    found.set(p.key, f);
+  }
+  return [...found.values()]
+    .filter((f) => f.visits >= 2)
+    .sort((a, b) => b.visits - a.visits)
+    .slice(0, limit)
+    .map((f) => {
+      const editReady = f.p.type === 'gdoc' || (f.p.type === 'figma' && opts.figmaToken) || (f.p.type === 'github' && opts.githubUser);
+      return { name: projectName(f.p, f.title), url: projectLink(f.url, f.p), goal: editReady ? 'edit' : 'time', minutes: 30, label: f.p.label, visits: f.visits };
+    });
 }

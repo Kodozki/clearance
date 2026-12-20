@@ -59,6 +59,9 @@ const DEFAULT_SETTINGS = {
   freeAfter: '', // like "22:00". From then until midnight nothing blocks. Empty means never.
   projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
   githubUser: '', // your GitHub username, for GitHub projects
+  workMinutes: 0, // minutes on work sites each day. 0 turns this off.
+  workSites: [], // more sites that count as work (the extension decides)
+  notWorkSites: [], // sites that never count as work
 };
 
 // Senders that never block, for everyone. A word like "noreply" matches any
@@ -144,6 +147,26 @@ function cleanSettings_(raw) {
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
   out.projects = cleanProjects_(raw.projects);
   if (/^[A-Za-z0-9-]{1,39}$/.test(String(raw.githubUser || ''))) out.githubUser = raw.githubUser;
+  const w = Number(raw.workMinutes);
+  if (Number.isInteger(w) && w >= 0 && w <= 720) out.workMinutes = w;
+  out.workSites = cleanHosts_(raw.workSites);
+  out.notWorkSites = cleanHosts_(raw.notWorkSites);
+  return out;
+}
+
+/** Same rules as cleanHosts in the extension: plain site names, up to 50. */
+function cleanHosts_(raw) {
+  const list = Array.isArray(raw) ? raw : String(raw || '').split(/[,\s]+/);
+  const out = [];
+  for (let i = 0; i < list.length && out.length < 50; i++) {
+    let text = String(list[i] || '').trim().toLowerCase();
+    if (!text) continue;
+    if (!/^[a-z]+:\/\//.test(text)) text = 'https://' + text;
+    const m = /^https?:\/\/([^\/?#:]+)/.exec(text);
+    if (!m) continue;
+    const host = m[1].replace(/^www\./, '');
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(host) && out.indexOf(host) < 0) out.push(host);
+  }
   return out;
 }
 
@@ -210,7 +233,8 @@ function cleanProjectsReport_(body, now) {
     if (ok(k) && body.edited[k] === true) edited[k] = true;
   });
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day || '')) ? body.day : '';
-  return { day: day, minutes: minutes, edited: edited, reportedAt: now.toISOString() };
+  const work = Number(body.work);
+  return { day: day, minutes: minutes, edited: edited, work: Number.isInteger(work) && work >= 0 && work <= 1440 ? work : 0, reportedAt: now.toISOString() };
 }
 
 /**
@@ -235,9 +259,9 @@ function checkDocEdits_(props, now, s) {
 
 /** One item per project whose goal for today is not met yet. */
 function projectItems_(props, now, s, errors) {
-  if (!s.projects.length) return [];
+  if (!s.projects.length && !s.workMinutes) return [];
   const day = dayKey_(now, s);
-  const needsChrome = s.projects.some(function (p) { return parseProject_(p.url).type !== 'gdoc' || p.goal === 'time'; });
+  const needsChrome = s.workMinutes > 0 || s.projects.some(function (p) { return parseProject_(p.url).type !== 'gdoc' || p.goal === 'time'; });
   const report = readJson_(props, 'PROJECTS_REPORT');
   if (needsChrome) {
     if (!report) {
@@ -247,10 +271,13 @@ function projectItems_(props, now, s, errors) {
       if (minutes > CONFIG.projectsStaleMinutes) errors.push('projects: last report from Chrome was ' + minutes + ' min ago');
     }
   }
-  const today = report && report.day === day ? report : { minutes: {}, edited: {} };
+  const today = report && report.day === day ? report : { minutes: {}, edited: {}, work: 0 };
   const docs = readJson_(props, 'PROJECT_DOCS');
   const docEdits = docs && docs.day === day ? docs.edited : {};
   const items = [];
+  if (s.workMinutes > 0 && (today.work || 0) < s.workMinutes) {
+    items.push({ source: 'projects', kind: 'project', title: 'Work time', detail: (today.work || 0) + ' of ' + s.workMinutes + ' min', goal: 'work', at: '', url: '' });
+  }
   s.projects.forEach(function (project) {
     const p = parseProject_(project.url);
     const url = /^https:\/\//.test(project.url) ? project.url : 'https://' + project.url;

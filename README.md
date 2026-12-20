@@ -10,6 +10,7 @@ You choose which of these to turn on in the extension's settings.
 
 - **Canvas:** an assignment, quiz or graded discussion due in the next 48 hours that you haven't submitted or marked done.
 - **Google Tasks:** a task due today or earlier that isn't checked off, from any of your lists. These are the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks with no date never block.
+- **Work time:** minutes of work a day, with nothing to set up. Time in Chrome on work sites counts: Google Docs, Figma, GitHub, Notion, Canvas, school (.edu) sites, AI assistants and a few hundred other work tools. Your blocked sites never count. Settings shows what counted today, so a wrong guess is one click to fix, and you can add sites the list doesn't know.
 - **Projects:** up to 5 things you work on, each with its own goal. Paste a link and pick one:
   - **Any change today:** for a Figma file, a Google Doc, Sheet or Slides, or a GitHub repo. It clears once you've edited the file or pushed to the repo today. Figma edits count from the desktop app too.
   - **Time in Chrome:** for any site, like Notion, Canva or an online course. Minutes count only while that page is the tab in front, Chrome is the app in front, and you've used the mouse or keyboard in the last 2 minutes.
@@ -66,7 +67,8 @@ The settings page walks you through this in three steps. Use the Google account 
 
 Fill in what you want checked, then click **Save and test**:
    - **Block until today's Google Tasks are done:** tick it to turn it on.
-   - **Projects:** click **Add a project**, name it, paste its link and pick a goal. A Figma project with "Any change today" needs a Figma access token (Figma > Settings > Security > Generate new token, with read access to File versions and Current user). A GitHub project needs your username, plus a token if the repo is private. Tokens stay in your browser and never go to the hub.
+   - **Minutes of work each day:** 0 turns this off. Chrome asks to let Clearance see which site is in front. That stays on your computer; only the total minutes go to the hub.
+   - **Projects:** click **Suggest from my history** to get your most-opened Figma files, Google Docs and GitHub repos with their names filled in, or click **Add a project**, name it, paste its link and pick a goal. A Figma project with "Any change today" needs a Figma access token (Figma > Settings > Security > Generate new token, with read access to File versions and Current user). A GitHub project needs your username, plus a token if the repo is private. Tokens stay in your browser and never go to the hub.
    - **Email ending to keep up with:** like `yourschool.edu` or `yourcompany.com`.
    - **Canvas address** (students): what you see in the address bar on Canvas, like `canvas.yourschool.edu`.
    - **Senders to ignore:** mass mail that shouldn't block.

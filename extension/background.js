@@ -8,7 +8,7 @@ import {
   RULE_ID, blockRule, hubRequestUrl, canvasItems, canvasPaths, COUNT_ANNOUNCEMENTS,
   LINKEDIN_BASE, profileUrn, linkedinConversationsPath, conversationList, linkedinItems,
   cleanSettings, LEGACY_SETTINGS, cleanSites,
-  parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday,
+  parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday, isWorkUrl, addWorkMinute,
 } from './lib.js';
 
 const POLL_MINUTES = 5;
@@ -131,27 +131,30 @@ async function todaysProgress(settings, now = new Date()) {
 }
 
 /**
- * Runs every minute. If Chrome is in front, you are not idle, and the tab you
- * are on belongs to a project with a time goal, that project gets a minute.
- * Reaching a goal checks with the hub right away so the block lifts.
+ * Runs every minute. If Chrome is in front and you are not idle, the tab you
+ * are on earns a minute for each project with a time goal it belongs to, and
+ * a minute of work time if it is a work site. Reaching a goal checks with the
+ * hub right away so the block lifts.
  */
 export async function trackMinute(now = new Date()) {
-  const settings = cleanSettings((await chrome.storage.local.get(['settings'])).settings);
+  const stored = await chrome.storage.local.get(['settings', 'sites']);
+  const settings = cleanSettings(stored.settings);
   const timed = settings.projects.filter((p) => p.goal === 'time');
-  if (!timed.length) return;
+  if (!timed.length && !settings.workMinutes) return;
   if ((await chrome.idle.queryState(120)) !== 'active') return;
   const win = await chrome.windows.getLastFocused().catch(() => null);
   if (!win || !win.focused) return;
   const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
   if (!tab || !tab.url) return;
   const before = await todaysProgress(settings, now);
-  const after = addProjectMinute(before, timed, tab.url, before.day);
+  let after = addProjectMinute(before, timed, tab.url, before.day);
+  if (settings.workMinutes && isWorkUrl(tab.url, settings, cleanSites(stored.sites))) after = addWorkMinute(after, tab.url, before.day);
   if (JSON.stringify(after) === JSON.stringify(before)) return;
   await chrome.storage.local.set({ projectProgress: after });
   const reached = timed.some((p) => {
     const key = parseProject(p.url).key;
     return (before.minutes[key] || 0) < p.minutes && after.minutes[key] >= p.minutes;
-  });
+  }) || (settings.workMinutes > 0 && (before.work || 0) < settings.workMinutes && after.work >= settings.workMinutes);
   if (reached) poll(true);
 }
 
@@ -203,7 +206,7 @@ export async function reportProjects(hubUrl, apiKey, settings, now = new Date())
     }
   }
   await chrome.storage.local.set({ projectProgress: progress });
-  await sendReport(hubUrl, apiKey, 'projects', { day: progress.day, minutes: progress.minutes, edited: progress.edited });
+  await sendReport(hubUrl, apiKey, 'projects', { day: progress.day, minutes: progress.minutes, edited: progress.edited, work: progress.work || 0 });
   if (problems.length) throw new Error([...new Set(problems)].join(' '));
 }
 
@@ -246,7 +249,7 @@ export async function poll(refresh = false) {
   } else {
     await chrome.storage.local.set({ linkedinError: null });
   }
-  if (settings.projects.length) {
+  if (settings.projects.length || settings.workMinutes) {
     try {
       await reportProjects(hubUrl, apiKey, settings);
       await chrome.storage.local.set({ projectsError: null });

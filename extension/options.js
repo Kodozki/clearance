@@ -1,11 +1,11 @@
 import {
   isValidHubUrl, canvasOrigin, cleanSettings, HUB_TEMPLATE_URL, cleanSites, siteFromInput, siteOrigins, rankHistory, MAX_SITES,
-  parseProject, projectOrigins, MAX_PROJECTS,
+  parseProject, projectOrigins, MAX_PROJECTS, suggestProjects, cleanHosts,
 } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
 
-chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken']).then(({ hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken }) => {
+chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken', 'projectProgress']).then(({ hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken, projectProgress }) => {
   const s = cleanSettings(settings);
   sites = cleanSites(saved);
   renderSites();
@@ -24,7 +24,40 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('githubToken').value = githubToken || '';
   s.projects.forEach(addProjectRow);
   updateAccounts();
+  $('workMinutes').value = String(s.workMinutes);
+  $('workSites').value = s.workSites.join(', ');
+  $('notWorkSites').value = s.notWorkSites.join(', ');
+  renderWorkToday(projectProgress);
 });
+
+/* ---------- work time ---------- */
+
+/** Lists what counted as work today, so a wrong guess is one click to fix. */
+function renderWorkToday(progress) {
+  const hosts = Object.entries((progress && progress.workHosts) || {}).sort((a, b) => b[1] - a[1]);
+  $('workToday').classList.toggle('hidden', !hosts.length);
+  if (!hosts.length) return;
+  $('workTodayTitle').textContent = 'Counted as work today, ' + progress.work + ' min in all. Click Not work to stop counting a site, then Save.';
+  const list = $('workList');
+  list.replaceChildren();
+  for (const [host, mins] of hosts.slice(0, 12)) {
+    const li = document.createElement('li');
+    const site = document.createElement('span');
+    site.className = 'site';
+    site.textContent = host;
+    const m = document.createElement('span');
+    m.className = 'mins';
+    m.textContent = mins + ' min';
+    const b = document.createElement('button');
+    b.textContent = 'Not work';
+    b.addEventListener('click', () => {
+      $('notWorkSites').value = cleanHosts($('notWorkSites').value + ',' + host).join(', ');
+      li.remove();
+    });
+    li.append(site, m, b);
+    list.append(li);
+  }
+}
 
 /* ---------- projects ---------- */
 
@@ -79,8 +112,60 @@ function updateAccounts() {
   const edits = readProjects().filter((p) => p.goal === 'edit').map((p) => parseProject(p.url)).filter(Boolean);
   $('figmaRow').classList.toggle('hidden', !edits.some((p) => p.type === 'figma'));
   $('githubRow').classList.toggle('hidden', !edits.some((p) => p.type === 'github'));
-  $('addProject').classList.toggle('hidden', document.querySelectorAll('#projects li').length >= MAX_PROJECTS);
+  const full = document.querySelectorAll('#projects li').length >= MAX_PROJECTS;
+  $('addProject').classList.toggle('hidden', full);
+  $('suggestProjects').classList.toggle('hidden', full);
 }
+
+$('suggestProjects').addEventListener('click', async () => {
+  const granted = await chrome.permissions.request({ permissions: ['history'] });
+  if (!granted) return show('Chrome needs your OK to look at your history for project ideas.', false);
+  $('suggestProjects').disabled = true;
+  const items = await chrome.history.search({ text: '', startTime: Date.now() - 21 * 86400000, maxResults: 10000 });
+  $('suggestProjects').disabled = false;
+  $('suggestProjects').textContent = 'Suggest again';
+  const found = suggestProjects(items, readProjects(), { figmaToken: $('figmaToken').value.trim(), githubUser: $('githubUser').value.trim() });
+  const list = $('projectSuggestions');
+  list.replaceChildren();
+  list.classList.remove('hidden');
+  $('addSuggested').classList.toggle('hidden', !found.length);
+  if (!found.length) {
+    const li = document.createElement('li');
+    li.className = 'none';
+    li.textContent = 'No Figma files, Google Docs or GitHub repos you opened more than once in the last 3 weeks. Add one by hand, or use Work time.';
+    list.append(li);
+    return;
+  }
+  found.forEach((f, i) => {
+    const li = document.createElement('li');
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = String(i);
+    box.checked = i < 3;
+    const name = document.createElement('span');
+    name.className = 'domain';
+    name.textContent = f.name;
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = f.label;
+    const visits = document.createElement('span');
+    visits.className = 'visits';
+    visits.textContent = f.visits + ' visits';
+    label.append(box, name, tag, visits);
+    li.append(label);
+    list.append(li);
+  });
+  $('addSuggested').onclick = () => {
+    const picked = [...list.querySelectorAll('input:checked')].map((b) => found[Number(b.value)]);
+    const room = MAX_PROJECTS - document.querySelectorAll('#projects li').length;
+    picked.slice(0, Math.max(0, room)).forEach((f) => addProjectRow(f));
+    updateAccounts();
+    list.classList.add('hidden');
+    $('addSuggested').classList.add('hidden');
+    show(picked.length > room ? 'Added ' + room + '. You can track up to ' + MAX_PROJECTS + ' projects.' : 'Added. Check the goals, then click Save and test.', picked.length <= room);
+  };
+});
 
 $('addProject').addEventListener('click', () => {
   addProjectRow(null);
@@ -288,6 +373,8 @@ $('save').addEventListener('click', async () => {
     if (!parsed) return show('The link for ' + (p.name || 'a project') + ' does not look right. Paste the address from your browser.', false);
     if (p.goal === 'time' && !(Number.isInteger(p.minutes) && p.minutes >= 5 && p.minutes <= 600)) return show('Minutes for ' + (p.name || 'a project') + ' should be from 5 to 600.', false);
   }
+  const workMinutes = Number($('workMinutes').value || 0);
+  if (!Number.isInteger(workMinutes) || workMinutes < 0 || workMinutes > 720) return show('Minutes of work should be a whole number from 0 to 720.', false);
   const githubUser = $('githubUser').value.trim().replace(/^@/, '');
   const figmaToken = $('figmaToken').value.trim();
   const edits = projects.filter((p) => p.goal === 'edit').map((p) => parseProject(p.url));
@@ -299,9 +386,11 @@ $('save').addEventListener('click', async () => {
   const origins = [];
   if (canvasUrl) origins.push(canvasUrl + '/*');
   projects.filter((p) => p.goal === 'time').forEach((p) => origins.push(...projectOrigins(p)));
-  if (origins.length) {
-    const granted = await chrome.permissions.request({ origins: [...new Set(origins)] });
-    if (!granted) return show('Clearance needs your OK to read Canvas and see when your project tabs are open.', false);
+  // Work time has to see which site is in front, whatever it is.
+  const permissions = workMinutes ? ['tabs'] : [];
+  if (origins.length || permissions.length) {
+    const granted = await chrome.permissions.request({ origins: [...new Set(origins)], permissions });
+    if (!granted) return show('Clearance needs your OK to read Canvas and see which site is in front for projects and work time. It stays on this computer.', false);
   }
 
   const settings = cleanSettings({
@@ -315,6 +404,9 @@ $('save').addEventListener('click', async () => {
     freeAfter: $('freeAfter').value,
     projects,
     githubUser,
+    workMinutes,
+    workSites: $('workSites').value,
+    notWorkSites: $('notWorkSites').value,
   });
   $('save').disabled = true;
   show('Testing…', true);

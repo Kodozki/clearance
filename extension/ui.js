@@ -130,6 +130,7 @@ function actionFor(item) {
   if (item.kind === 'quota') return 'Counted from "thanks for applying" emails';
   if (item.kind === 'linkedin') return 'Reply, react or archive it on LinkedIn';
   if (item.kind === 'task') return 'Check it off in Google Tasks';
+  if (item.kind === 'project' && item.goal === 'work') return 'Time on work sites counts, like Google Docs, Figma, GitHub or Canvas';
   if (item.kind === 'project') return item.goal === 'edit' ? 'Open it and make a change' : 'Open it. Time counts while it is the tab in front';
   return 'Read it in Gmail';
 }

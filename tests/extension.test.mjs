@@ -331,7 +331,7 @@ test('settings are cleaned the same way the hub does it', async () => {
   assert.strictEqual(canvasOrigin('not a url'), null);
   assert.deepStrictEqual(cleanSettings(null), DEFAULT_SETTINGS);
   assert.deepStrictEqual(cleanSettings({ canvasUrl: 'javascript:x', schoolDomain: '@Example.EDU', ignoreSenders: ['a@b.edu', 'no spaces!'], dailyApplications: 3, linkedin: true, tasks: true, freeAfter: '9pm' }),
-    { canvasUrl: '', schoolDomain: 'example.edu', ignoreSenders: ['a@b.edu'], dailyApplications: 3, linkedin: true, tasks: true, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '' });
+    { canvasUrl: '', schoolDomain: 'example.edu', ignoreSenders: ['a@b.edu'], dailyApplications: 3, linkedin: true, tasks: true, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [] });
   assert.strictEqual(cleanSettings({ freeAfter: '22:00' }).freeAfter, '22:00');
 });
 
@@ -545,4 +545,85 @@ test('projects in the background: Figma and GitHub edits are checked with your t
   calls.length = 0;
   await reportProjects('https://script.google.com/macros/s/a/exec', 'secret', cleaned).catch(() => {});
   assert.ok(!calls.some((c) => c.url.includes('figma')), 'an edit already counted today is not checked again');
+});
+
+test('work time: knows work sites without a list, and your edits win', async () => {
+  const { isWorkUrl, cleanSettings, cleanHosts, addWorkMinute } = await import('../extension/lib.js');
+  const s = cleanSettings({ canvasUrl: 'https://canvas.ucsd.edu', schoolDomain: 'ucsd.edu', projects: [{ url: 'myportfolio.dev/edit', goal: 'time', minutes: 30 }] });
+  const blocked = ['youtube.com', 'reddit.com'];
+  const work = (u, settings = s) => isWorkUrl(u, settings, blocked);
+  for (const u of ['https://docs.google.com/document/d/abc/edit', 'https://www.figma.com/design/x', 'https://github.com/a/b', 'https://www.notion.so/page',
+    'https://canvas.ucsd.edu/courses/1', 'https://tritonlink.ucsd.edu', 'https://www.mit.edu', 'https://kodozki.atlassian.net/browse/X-1', 'https://myportfolio.dev/edit/home', 'https://claude.ai/new']) {
+    assert.ok(work(u), u);
+  }
+  for (const u of ['https://www.youtube.com/watch?v=1', 'https://www.reddit.com/r/learnpython', 'https://www.google.com/search?q=x', 'https://www.espn.com',
+    'https://myportfolio.dev/', 'chrome://extensions', 'not a url', 'https://notfigma.com']) {
+    assert.ok(!work(u), u);
+  }
+  const edited = cleanSettings({ ...s, workSites: 'intranet.acme.co, https://www.Tool.io/app', notWorkSites: ['mail.google.com'] });
+  assert.deepStrictEqual(edited.workSites, ['intranet.acme.co', 'tool.io']);
+  assert.ok(work('https://intranet.acme.co/wiki', edited));
+  assert.ok(work('https://app.tool.io/', edited), 'a subdomain counts');
+  assert.ok(!work('https://mail.google.com/mail/u/0', edited), 'your "never work" list wins over the built-in list');
+  assert.ok(!isWorkUrl('https://github.com/a/b', cleanSettings({}), ['github.com']), 'a blocked site never counts');
+  assert.deepStrictEqual(cleanHosts('a.com, a.com, bad, https://b.org/x'), ['a.com', 'b.org']);
+
+  let p = addWorkMinute(null, 'https://docs.google.com/document/d/x', '2026-12-19');
+  p = addWorkMinute(p, 'https://www.figma.com/design/y', '2026-12-19');
+  p = addWorkMinute(p, 'https://docs.google.com/spreadsheets/d/z', '2026-12-19');
+  assert.strictEqual(p.work, 3);
+  assert.deepStrictEqual(p.workHosts, { 'docs.google.com': 2, 'figma.com': 1 });
+  assert.strictEqual(addWorkMinute(p, 'https://github.com', '2026-12-20').work, 1, 'a new day starts over');
+});
+
+test('project suggestions come from the files and repos you open most', async () => {
+  const { suggestProjects } = await import('../extension/lib.js');
+  const history = [
+    { url: 'https://www.figma.com/design/AbCdEfGhIjKlMn/Squad?node-id=1-2', title: 'Squad – Figma', visitCount: 30 },
+    { url: 'https://www.figma.com/design/AbCdEfGhIjKlMn/Squad?node-id=9-9', title: 'Squad – Figma', visitCount: 12 },
+    { url: 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?tab=t.0', title: 'COGS 108 Final Report - Google Docs', visitCount: 9 },
+    { url: 'https://github.com/Kodozki/clearance/pulls', title: 'Pull requests · Kodozki/clearance', visitCount: 20 },
+    { url: 'https://github.com/settings/profile', title: 'Your profile', visitCount: 50 },
+    { url: 'https://github.com/notifications', title: 'Notifications', visitCount: 50 },
+    { url: 'https://docs.google.com/spreadsheets/d/1ZzZzZzZzZzZzZzZzZzZzZzZz/edit', title: 'Budget - Google Sheets', visitCount: 1 },
+    { url: 'https://www.youtube.com/', title: 'YouTube', visitCount: 400 },
+  ];
+  const found = suggestProjects(history, [{ url: 'https://github.com/kodozki/clearance' }], { githubUser: '' });
+  assert.deepStrictEqual(found.map((f) => [f.name, f.url, f.goal]), [
+    ['Squad', 'https://www.figma.com/design/AbCdEfGhIjKlMn', 'time'],
+    ['COGS 108 Final Report', 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit', 'edit'],
+  ], 'already tracked, one-visit and GitHub account pages are left out; Figma without a token suggests time');
+  const withToken = suggestProjects(history, [], { figmaToken: 'x', githubUser: 'Kodozki' });
+  assert.deepStrictEqual(withToken.map((f) => [f.name, f.goal]), [['Squad', 'edit'], ['clearance', 'edit'], ['COGS 108 Final Report', 'edit']]);
+});
+
+test('work time in the background counts work sites and reports the total', async () => {
+  const store = { settings: { timeZone: 'America/Los_Angeles', workMinutes: 60 }, sites: ['youtube.com'], hubUrl: 'https://script.google.com/macros/s/a/exec', apiKey: 'secret' };
+  globalThis.chrome = fakeChrome(store);
+  let tabUrl = 'https://docs.google.com/document/d/x/edit';
+  chrome.idle = { queryState: async () => 'active' };
+  chrome.windows = { getLastFocused: async () => ({ id: 1, focused: true }) };
+  chrome.tabs = { query: async () => [{ url: tabUrl }] };
+  const posts = [];
+  globalThis.fetch = async (url, o) => {
+    if (o && o.method === 'POST') posts.push(JSON.parse(o.body));
+    return { json: async () => ({ ok: true, blocked: false, items: [] }) };
+  };
+  const { trackMinute, reportProjects } = await import('../extension/background.js?work' + Date.now());
+  const now = new Date('2026-12-19T20:00:00Z');
+  await trackMinute(now);
+  tabUrl = 'https://www.youtube.com/watch?v=1';
+  await trackMinute(now);
+  assert.strictEqual(store.projectProgress.work, 1);
+  store.projectProgress.work = 59;
+  tabUrl = 'https://github.com/a/b';
+  await trackMinute(now);
+  for (let i = 0; i < 50 && !posts.some((b) => b.source === 'projects'); i++) await new Promise((r) => setTimeout(r, 10));
+  const report = posts.find((b) => b.source === 'projects');
+  assert.ok(report, 'reaching the work goal reports right away');
+  assert.strictEqual(report.work, 60);
+  const { cleanSettings } = await import('../extension/lib.js');
+  posts.length = 0;
+  await reportProjects(store.hubUrl, 'secret', cleanSettings(store.settings), now);
+  assert.strictEqual(posts[0].work, 60);
 });
