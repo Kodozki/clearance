@@ -331,7 +331,7 @@ test('settings are cleaned the same way the hub does it', async () => {
   assert.strictEqual(canvasOrigin('not a url'), null);
   assert.deepStrictEqual(cleanSettings(null), DEFAULT_SETTINGS);
   assert.deepStrictEqual(cleanSettings({ canvasUrl: 'javascript:x', schoolDomain: '@Example.EDU', ignoreSenders: ['a@b.edu', 'no spaces!'], dailyApplications: 3, linkedin: true, tasks: true, freeAfter: '9pm' }),
-    { canvasUrl: '', schoolDomain: 'example.edu', ignoreSenders: ['a@b.edu'], dailyApplications: 3, linkedin: true, tasks: true, timeZone: 'America/Los_Angeles', freeAfter: '' });
+    { canvasUrl: '', schoolDomain: 'example.edu', ignoreSenders: ['a@b.edu'], dailyApplications: 3, linkedin: true, tasks: true, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '' });
   assert.strictEqual(cleanSettings({ freeAfter: '22:00' }).freeAfter, '22:00');
 });
 
@@ -413,4 +413,136 @@ test('poll reports LinkedIn with the login cookie and shows LinkedIn problems', 
   session = null;
   const s2 = await poll();
   assert.match(s2.linkedinError, /Sign in to LinkedIn/);
+});
+
+test('projects: links, tab matching and minute counting', async () => {
+  const { parseProject, tabMatchesProject, addProjectMinute, cleanProjects, dayIn } = await import('../extension/lib.js');
+  assert.strictEqual(parseProject('https://www.figma.com/design/AbCdEfGhIjKlMn/Squad').label, 'Figma file');
+  assert.strictEqual(parseProject('docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit').label, 'Google Slides');
+  assert.strictEqual(parseProject('https://github.com/Kodozki/clearance/tree/main').id, 'kodozki/clearance');
+  assert.strictEqual(parseProject('notion.so/team/reading').canEdit, false);
+  assert.strictEqual(parseProject('javascript:alert(1)'), null);
+  assert.strictEqual(parseProject(''), null);
+
+  const figma = { url: 'https://www.figma.com/design/AbCdEfGhIjKlMn/Squad' };
+  assert.ok(tabMatchesProject('https://www.figma.com/design/AbCdEfGhIjKlMn/Squad?node-id=4-5', figma));
+  assert.ok(!tabMatchesProject('https://www.figma.com/design/Other1234567/Other', figma));
+  const notion = { url: 'notion.so/team/reading' };
+  assert.ok(tabMatchesProject('https://www.notion.so/team/reading/chapter-2', notion));
+  assert.ok(!tabMatchesProject('https://www.notion.so/team/reading-list', notion), 'a longer word is a different page');
+  assert.ok(!tabMatchesProject('https://notnotion.so/team/reading', notion));
+  assert.ok(tabMatchesProject('https://github.com/kodozki/clearance/pull/3', { url: 'github.com/Kodozki/clearance' }));
+  assert.ok(tabMatchesProject('https://app.mural.co/t/board', { url: 'mural.co' }), 'a subdomain counts');
+
+  const projects = cleanProjects([{ name: 'Reading', url: 'notion.so/team/reading', goal: 'time', minutes: 30 }, { name: 'Squad', url: figma.url, goal: 'edit' }]);
+  let p = addProjectMinute(null, projects, 'https://www.notion.so/team/reading', '2026-12-19');
+  p = addProjectMinute(p, projects, 'https://www.notion.so/team/reading/x', '2026-12-19');
+  p = addProjectMinute(p, projects, 'https://www.figma.com/design/AbCdEfGhIjKlMn/Squad', '2026-12-19');
+  assert.deepStrictEqual(p.minutes, { 'web:notion.so/team/reading': 2 }, 'edit-goal projects do not count time');
+  p = addProjectMinute(p, projects, 'https://www.notion.so/team/reading', '2026-12-20');
+  assert.deepStrictEqual(p, { day: '2026-12-20', minutes: { 'web:notion.so/team/reading': 1 }, edited: {} }, 'a new day starts over');
+  assert.strictEqual(dayIn(new Date('2026-12-20T05:00:00Z'), 'America/Los_Angeles'), '2026-12-19');
+});
+
+test('projects: Figma versions and GitHub pushes count only when they are yours and from today', async () => {
+  const { figmaEditedToday, githubWorkedToday } = await import('../extension/lib.js');
+  const tz = 'America/Los_Angeles';
+  const versions = [
+    { created_at: '2026-12-19T20:00:00Z', user: { id: 'someone-else' } },
+    { created_at: '2026-12-18T20:00:00Z', user: { id: '42' } },
+  ];
+  assert.strictEqual(figmaEditedToday(versions, '42', '2026-12-19', tz), false);
+  versions.unshift({ created_at: '2026-12-19T21:00:00Z', user: { id: 42 } });
+  assert.strictEqual(figmaEditedToday(versions, '42', '2026-12-19', tz), true);
+
+  const activity = [
+    { timestamp: '2026-12-19T20:00:00Z', activity_type: 'push', actor: { login: 'someone' } },
+    { timestamp: '2026-12-19T20:00:00Z', activity_type: 'branch_deletion', actor: { login: 'Kodozki' } },
+    { timestamp: '2026-12-19T06:00:00Z', activity_type: 'push', actor: { login: 'Kodozki' } },
+  ];
+  assert.strictEqual(githubWorkedToday(activity, 'kodozki', '2026-12-19', tz), false, 'the push at 10 PM the night before is yesterday');
+  activity.push({ timestamp: '2026-12-19T22:00:00Z', activity_type: 'push', actor: { login: 'Kodozki' } });
+  assert.strictEqual(githubWorkedToday(activity, 'kodozki', '2026-12-19', tz), true);
+});
+
+test('projects in the background: a minute counts only when Chrome is in front, you are active, and the tab is the project', async () => {
+  const settings = {
+    timeZone: 'America/Los_Angeles',
+    projects: [{ name: 'Reading', url: 'notion.so/team/reading', goal: 'time', minutes: 5 }],
+  };
+  const store = { settings };
+  globalThis.chrome = fakeChrome(store);
+  let idle = 'active';
+  let win = { id: 1, focused: true };
+  let tabUrl = 'https://www.notion.so/team/reading';
+  chrome.idle = { queryState: async () => idle };
+  chrome.windows = { getLastFocused: async () => win };
+  chrome.tabs = { query: async () => [{ url: tabUrl }] };
+  const posts = [];
+  globalThis.fetch = async (url, o) => {
+    if (o && o.method === 'POST') posts.push(JSON.parse(o.body));
+    return { json: async () => ({ ok: true, blocked: false, items: [] }) };
+  };
+  store.hubUrl = 'https://script.google.com/macros/s/a/exec';
+  store.apiKey = 'secret';
+  const { trackMinute } = await import('../extension/background.js?projects' + Date.now());
+  const now = new Date('2026-12-19T20:00:00Z');
+
+  await trackMinute(now);
+  assert.deepStrictEqual(store.projectProgress, { day: '2026-12-19', minutes: { 'web:notion.so/team/reading': 1 }, edited: {} });
+  idle = 'idle';
+  await trackMinute(now);
+  idle = 'active';
+  win = { id: 1, focused: false };
+  await trackMinute(now);
+  win = { id: 1, focused: true };
+  tabUrl = 'https://www.youtube.com/';
+  await trackMinute(now);
+  assert.strictEqual(store.projectProgress.minutes['web:notion.so/team/reading'], 1, 'idle, another app, or another site do not count');
+
+  tabUrl = 'https://www.notion.so/team/reading';
+  store.projectProgress.minutes['web:notion.so/team/reading'] = 4;
+  await trackMinute(now);
+  for (let i = 0; i < 50 && !posts.some((b) => b.source === 'projects'); i++) await new Promise((r) => setTimeout(r, 10));
+  const report = posts.find((b) => b.source === 'projects');
+  assert.ok(report, 'reaching the goal sends a report right away');
+  assert.deepStrictEqual(report.minutes, { 'web:notion.so/team/reading': 5 });
+  assert.strictEqual(report.day, '2026-12-19');
+});
+
+test('projects in the background: Figma and GitHub edits are checked with your token and username, and stay counted', async () => {
+  const settings = {
+    timeZone: 'America/Los_Angeles',
+    githubUser: 'Kodozki',
+    projects: [
+      { name: 'Squad', url: 'https://www.figma.com/design/AbCdEfGhIjKlMn/Squad', goal: 'edit', minutes: 30 },
+      { name: 'Clearance', url: 'https://github.com/Kodozki/clearance', goal: 'edit', minutes: 30 },
+    ],
+  };
+  const store = { settings, figmaToken: 'figd_test' };
+  globalThis.chrome = fakeChrome(store);
+  const calls = [];
+  const posts = [];
+  const today = new Date().toISOString();
+  globalThis.fetch = async (url, o = {}) => {
+    calls.push({ url, headers: o.headers || {} });
+    if (o.method === 'POST') { posts.push(JSON.parse(o.body)); return { ok: true, json: async () => ({ ok: true }) }; }
+    if (url.endsWith('/v1/me')) return { ok: true, status: 200, json: async () => ({ id: '42' }) };
+    if (url.includes('/versions')) return { ok: true, status: 200, json: async () => ({ versions: [{ created_at: today, user: { id: '42' } }] }) };
+    if (url.includes('api.github.com')) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, json: async () => ({ blocked: false, items: [] }) };
+  };
+  const { reportProjects } = await import('../extension/background.js?edits' + Date.now());
+  const cleaned = (await import('../extension/lib.js')).cleanSettings(settings);
+  await assert.rejects(reportProjects('https://script.google.com/macros/s/a/exec', 'secret', cleaned), /GitHub could not find/);
+  const figmaCall = calls.find((c) => c.url.includes('/files/AbCdEfGhIjKlMn/versions'));
+  assert.strictEqual(figmaCall.headers['X-Figma-Token'], 'figd_test', 'the token goes in a header, never the address');
+  assert.ok(!calls.some((c) => c.url.includes('figd_test')));
+  const ghCall = calls.find((c) => c.url.includes('api.github.com'));
+  assert.match(ghCall.url, /\/repos\/kodozki\/clearance\/activity\?time_period=day.*actor=Kodozki/);
+  assert.deepStrictEqual(posts[0].edited, { 'figma:AbCdEfGhIjKlMn': true }, 'the report still goes out when one check fails');
+
+  calls.length = 0;
+  await reportProjects('https://script.google.com/macros/s/a/exec', 'secret', cleaned).catch(() => {});
+  assert.ok(!calls.some((c) => c.url.includes('figma')), 'an edit already counted today is not checked again');
 });

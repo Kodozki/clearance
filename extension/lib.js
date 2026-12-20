@@ -147,6 +147,8 @@ export const DEFAULT_SETTINGS = {
   tasks: false, // block until Google Tasks due today or earlier are done
   timeZone: 'America/Los_Angeles', // when "today" starts
   freeAfter: '', // like "22:00". From then until midnight nothing blocks. Empty means never.
+  projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
+  githubUser: '', // your GitHub username, for GitHub projects
 };
 
 // Versions before 0.5 were built for UCSD with these choices baked in, so an
@@ -193,6 +195,8 @@ export function cleanSettings(raw) {
   if (typeof raw.tasks === 'boolean') out.tasks = raw.tasks;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
+  out.projects = cleanProjects(raw.projects);
+  if (/^[A-Za-z0-9-]{1,39}$/.test(String(raw.githubUser || ''))) out.githubUser = raw.githubUser;
   return out;
 }
 
@@ -352,4 +356,141 @@ export function linkedinItems(meUrn, conversations, now = new Date(), days = LIN
       return { kind: 'linkedin', title: who + ' is waiting for your reply', from: who, at: new Date(c.lastActivityAt).toISOString(), url };
     })
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+/* ---------- projects (time in Chrome, or edits in Figma, Google Docs, GitHub) ---------- */
+
+export const MAX_PROJECTS = 5;
+const GDOC_KINDS = 'document|spreadsheets|presentation|forms';
+
+/**
+ * What a project link points to, or null if it is not a web link.
+ *   type: 'figma' | 'gdoc' | 'github' | 'web'
+ *   key:  a stable id, the same one the hub works out
+ *   label: what Settings shows next to the link
+ *   canEdit: true when Clearance can see whether you changed it today
+ */
+export function parseProject(url) {
+  let text = String(url || '').trim();
+  if (!text) return null;
+  if (!/^https?:\/\//i.test(text)) text = 'https://' + text;
+  let u;
+  try {
+    u = new URL(text);
+  } catch (err) {
+    return null;
+  }
+  if (!/^https?:$/.test(u.protocol) || !/\.[a-z]{2,}$/i.test(u.hostname)) return null;
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const path = u.pathname;
+  let m;
+  if (host === 'figma.com' && (m = /^\/(?:design|file|board|proto|slides)\/([A-Za-z0-9]{10,})/.exec(path))) {
+    return { type: 'figma', key: 'figma:' + m[1], id: m[1], label: 'Figma file', canEdit: true };
+  }
+  if (host === 'docs.google.com' && (m = new RegExp('^/(' + GDOC_KINDS + ')/d/([A-Za-z0-9_-]{20,})').exec(path))) {
+    const label = { document: 'Google Doc', spreadsheets: 'Google Sheet', presentation: 'Google Slides', forms: 'Google Form' }[m[1]];
+    return { type: 'gdoc', key: 'gdoc:' + m[2], id: m[2], label, canEdit: true };
+  }
+  if (host === 'github.com' && (m = /^\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)/.exec(path))) {
+    const repo = (m[1] + '/' + m[2].replace(/\.git$/, '')).toLowerCase();
+    return { type: 'github', key: 'github:' + repo, id: repo, label: 'GitHub repo', canEdit: true };
+  }
+  const prefix = (path.replace(/\/+$/, '') || '').toLowerCase();
+  return { type: 'web', key: 'web:' + host + prefix, id: host + prefix, host, prefix, label: 'Website, time only', canEdit: false };
+}
+
+/** True when a tab's address is part of the project. */
+export function tabMatchesProject(tabUrl, project) {
+  const p = parseProject(project.url);
+  if (!p) return false;
+  let u;
+  try {
+    u = new URL(tabUrl);
+  } catch (err) {
+    return false;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const path = u.pathname;
+  if (p.type === 'figma') return host === 'figma.com' && path.includes('/' + p.id);
+  if (p.type === 'gdoc') return host === 'docs.google.com' && path.includes('/d/' + p.id);
+  if (p.type === 'github') {
+    const low = path.toLowerCase();
+    return (host === 'github.com' || host === 'github.dev') && (low === '/' + p.id || low.startsWith('/' + p.id + '/'));
+  }
+  if (host !== p.host && !host.endsWith('.' + p.host)) return false;
+  const low = path.toLowerCase();
+  return !p.prefix || low === p.prefix || low.startsWith(p.prefix + '/');
+}
+
+/** Origins Chrome must allow so Clearance can see the project's tabs. */
+export function projectOrigins(project) {
+  const p = parseProject(project.url);
+  if (!p) return [];
+  if (p.type === 'figma') return ['https://www.figma.com/*', 'https://figma.com/*'];
+  if (p.type === 'gdoc') return ['https://docs.google.com/*'];
+  if (p.type === 'github') return ['https://github.com/*'];
+  return ['https://' + p.host + '/*', 'https://*.' + p.host + '/*'];
+}
+
+/** Keeps up to 5 valid projects: { name, url, goal: 'edit' | 'time', minutes }. */
+export function cleanProjects(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue;
+    const p = parseProject(r.url);
+    if (!p || seen.has(p.key)) continue;
+    seen.add(p.key);
+    const goal = r.goal === 'edit' && p.canEdit ? 'edit' : 'time';
+    const minutes = Number(r.minutes);
+    out.push({
+      name: String(r.name || '').trim().slice(0, 40) || (p.type === 'github' ? p.id.split('/')[1] : p.type === 'web' ? p.host : p.label),
+      url: String(r.url).trim().slice(0, 300),
+      goal,
+      minutes: Number.isInteger(minutes) && minutes >= 5 && minutes <= 600 ? minutes : 30,
+    });
+    if (out.length >= MAX_PROJECTS) break;
+  }
+  return out;
+}
+
+/** "2026-12-19" for a date in a time zone. */
+export function dayIn(date, timeZone) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  } catch (err) {
+    return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  }
+}
+
+/**
+ * Adds one minute to every project the tab belongs to. Starts a fresh day
+ * when the date changed. Returns the new progress, which looks like
+ * { day, minutes: { key: n }, edited: { key: true } }.
+ */
+export function addProjectMinute(progress, projects, tabUrl, day) {
+  const next = progress && progress.day === day
+    ? { day, minutes: { ...progress.minutes }, edited: { ...progress.edited } }
+    : { day, minutes: {}, edited: {} };
+  for (const project of projects) {
+    if (project.goal !== 'time' || !tabMatchesProject(tabUrl, project)) continue;
+    const key = parseProject(project.url).key;
+    next.minutes[key] = (next.minutes[key] || 0) + 1;
+  }
+  return next;
+}
+
+/** True if a Figma version list has one by you from today. */
+export function figmaEditedToday(versions, myId, day, timeZone) {
+  return (versions || []).some((v) => v && v.user && String(v.user.id) === String(myId) && v.created_at && dayIn(new Date(v.created_at), timeZone) === day);
+}
+
+const GITHUB_WORK = ['push', 'force_push', 'branch_creation', 'pr_merge', 'merge_queue_merge'];
+
+/** True if a GitHub repo activity list has a push by you from today. */
+export function githubWorkedToday(activity, login, day, timeZone) {
+  const me = String(login || '').toLowerCase();
+  return (activity || []).some((a) => a && a.actor && String(a.actor.login).toLowerCase() === me
+    && GITHUB_WORK.includes(a.activity_type) && a.timestamp && dayIn(new Date(a.timestamp), timeZone) === day);
 }

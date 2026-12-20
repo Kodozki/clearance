@@ -25,6 +25,15 @@
     label.check { display: flex; gap: 10px; align-items: center; }
     .row { display: flex; gap: 14px; align-items: center; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); }
     .ok { color: var(--green); font-size: 13px; }
+    .projects { list-style: none; padding: 0; margin: 14px 0 12px; display: grid; gap: 10px; }
+    .projects li { border: 1px solid var(--line); background: var(--card); padding: 12px; display: grid; gap: 8px; }
+    .projects .prow, .projects .goalrow { display: flex; gap: 8px; align-items: center; }
+    .projects .kind { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+    .projects .kind.bad { color: var(--red, #e5484d); }
+    .projects select { font: inherit; padding: 7px 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+    .projects input[type=text] { background: var(--bg); }
+    .projects input[type=number] { width: 80px; background: var(--bg); }
+    .projects .remove { padding: 6px 10px; }
     .sites { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
     .sites li { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border: 1px solid var(--line); background: var(--card); font-family: var(--mono); font-size: 12.5px; }
     .sites li.empty { border-style: dashed; color: var(--muted); padding-right: 10px; }
@@ -104,6 +113,24 @@
     <h2>To-do list</h2>
     <label class="check"><input type="checkbox" id="tasks"> Block until today's Google Tasks are done</label>
     <p class="hint">Uses Google Tasks in the hub's Google account, the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks due today or earlier block until you check them off. Tasks with no date never block.</p>
+
+    <h2>Projects</h2>
+    <p class="hint">Block until you have worked on something today. Paste a link to a Figma file, a Google Doc, Sheet or Slides, a GitHub repo, or any other site you work in.</p>
+    <ul class="projects" id="projects"></ul>
+    <button id="addProject">Add a project</button>
+    <p class="hint">Time counts only while the project is the tab in front, Chrome is the app in front, and you have used the mouse or keyboard in the last 2 minutes. "Any change today" also sees work done in the Figma desktop app.</p>
+    <div class="hidden" id="figmaRow">
+      <label for="figmaToken">Figma access token</label>
+      <input type="password" id="figmaToken" autocomplete="off" spellcheck="false" placeholder="figd_…">
+      <p class="hint">In Figma, open Settings, then Security, then Generate new token. Give it read access to File versions and Current user. It stays in this browser.</p>
+    </div>
+    <div class="hidden" id="githubRow">
+      <label for="githubUser">GitHub username</label>
+      <input type="text" id="githubUser" autocomplete="off" spellcheck="false">
+      <label for="githubToken">GitHub token (only for private repos)</label>
+      <input type="password" id="githubToken" autocomplete="off" spellcheck="false">
+      <p class="hint">Counts pushes you made today to any branch. For a private repo, make a fine-grained token on GitHub with read access to it. It stays in this browser.</p>
+    </div>
 
     <h2>Email</h2>
     <label for="schoolDomain">Email ending to keep up with</label>

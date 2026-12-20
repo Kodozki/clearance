@@ -50,6 +50,7 @@ function render(state) {
   if (state.lastError) problems.push('Could not reach the hub: ' + state.lastError);
   if (state.configured && state.canvasError) problems.push(state.canvasError);
   if (state.configured && state.linkedinError) problems.push(state.linkedinError);
+  if (state.configured && state.projectsError) problems.push(state.projectsError);
   if (state.configured && state.settingsError) problems.push('Settings did not reach the hub: ' + state.settingsError);
   $('error').textContent = problems.join(' ');
   $('error').classList.toggle('hidden', !problems.length);

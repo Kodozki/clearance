@@ -109,6 +109,17 @@ function makeEnv(opts) {
         return response(404, 'nope');
       },
     },
+    Drive: {
+      Files: {
+        get: (id, o) => {
+          if (opts.driveError) throw new Error(opts.driveError);
+          if (!/lastModifyingUser\(me\)/.test(o.fields)) throw new Error('asks for who changed it');
+          const f = (opts.drive || {})[id];
+          if (!f) throw new Error('File not found: ' + id);
+          return f;
+        },
+      },
+    },
     Tasks: {
       Tasklists: {
         list: () => {
@@ -167,7 +178,7 @@ test('refresh blocks on outstanding Canvas work, unread announcements and UCSD m
   assert.strictEqual(mail.length, 1, 'two messages in one thread count once');
   assert.strictEqual(mail[0].from, 'Prof Lai');
   assert.strictEqual(mail[0].url, 'https://mail.google.com/mail/u/me@example.com/#inbox/t1', 'opens in the right Gmail account');
-  assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0, tasks: 0 });
+  assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0, tasks: 0, projects: 0 });
   // the Canvas token goes in a header, never the URL
   for (const f of env.fetches) {
     assert.ok(!f.url.includes('tok'), 'token not in URL');
@@ -522,11 +533,11 @@ test('settings from the extension are checked, saved and used', () => {
   delete env.store.SETTINGS;
   const reply = post(env, { key: 'secret', source: 'settings', settings: {
     canvasUrl: 'https://canvas.example.edu/', schoolDomain: '@Example.edu', ignoreSenders: ['news@example.edu', 'bad sender!'],
-    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '',
+    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '',
   } });
   assert.deepStrictEqual(reply, { ok: true, settings: {
     canvasUrl: 'https://canvas.example.edu', schoolDomain: 'example.edu', ignoreSenders: ['news@example.edu'],
-    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '',
+    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '',
   } });
   const got = JSON.parse(env.run('doGet({ parameter: { key: "secret", settings: "1" } })').text);
   assert.strictEqual(got.settings.schoolDomain, 'example.edu', 'the school script can read them');
@@ -534,7 +545,7 @@ test('settings from the extension are checked, saved and used', () => {
 
   // a bad value falls back to the default instead of breaking the hub
   const bad = post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'javascript:alert(1)', dailyApplications: 500, timeZone: '../../x', linkedin: 'yes' } });
-  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, timeZone: 'America/Los_Angeles', freeAfter: '' });
+  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '' });
 
   // Canvas links must be on your own Canvas
   post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'https://canvas.example.edu' } });
@@ -752,4 +763,83 @@ test('the total starts with the past week already counted, day by day', () => {
   env2.ctx.Gmail.Users.Messages.list = (u, o) => { if (/ before:/.test(o.q)) throw new Error('quota hit'); return list(u, o); };
   const s2 = JSON.parse(JSON.stringify(env2.run('refresh()')));
   assert.deepStrictEqual({ total: s2.applied.total, since: s2.applied.since }, { total: 0, since: env2.run('dayKey_(new Date())') });
+});
+
+test('projects: time and edit goals block until met, from the Chrome report and the hub\'s own Docs check', () => {
+  const projects = [
+    { name: 'Squad', url: 'https://www.figma.com/design/AbCdEfGhIjKlMn/Squad', goal: 'edit', minutes: 30 },
+    { name: 'Reading', url: 'notion.so/team/reading', goal: 'time', minutes: 45 },
+    { name: 'Essay', url: 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit', goal: 'edit', minutes: 30 },
+  ];
+  const nowIso = new Date().toISOString();
+  const env = makeEnv({ gmail: [], props: { CANVAS_TOKEN: undefined }, settings: { canvasUrl: '', linkedin: false, projects },
+    drive: { '1AbCdEfGhIjKlMnOpQrStUvWxYz': { modifiedTime: nowIso, lastModifyingUser: { me: false } } } });
+  const today = env.run('dayKey_(new Date())');
+
+  let s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.strictEqual(s.blocked, true);
+  assert.deepStrictEqual(s.items.map((i) => [i.title, i.detail]), [
+    ['Work on Squad', 'No changes yet today'], ['Work on Reading', '0 of 45 min'], ['Work on Essay', 'No changes yet today']]);
+  assert.strictEqual(s.counts.projects, 3);
+  assert.ok(s.errors.some((e) => /projects: no report yet/.test(e)));
+  assert.match(env.run('describe_(JSON.parse(PropertiesService.getScriptProperties().getProperty("STATUS")).items[1], new Date())'), /Work on Reading \(0 of 45 min\)/);
+
+  // Chrome reports 20 minutes and a Figma edit. Yesterday's numbers would not count.
+  post(env, { key: 'secret', source: 'projects', day: '2000-01-01', minutes: { 'web:notion.so/team/reading': 99 }, edited: {} });
+  assert.strictEqual(JSON.parse(env.store.STATUS).items.length, 3, 'an old day does not count');
+  const r = post(env, { key: 'secret', source: 'projects', day: today, minutes: { 'web:notion.so/team/reading': 20, '<script>': 5 }, edited: { 'figma:AbCdEfGhIjKlMn': true, 'gdoc:x': 'yes' } });
+  assert.strictEqual(r.ok, true);
+  const saved = JSON.parse(env.store.PROJECTS_REPORT);
+  assert.deepStrictEqual(saved.minutes, { 'web:notion.so/team/reading': 20 });
+  assert.deepStrictEqual(saved.edited, { 'figma:AbCdEfGhIjKlMn': true });
+  s = JSON.parse(env.store.STATUS);
+  assert.deepStrictEqual(s.items.map((i) => [i.title, i.detail]), [['Work on Reading', '20 of 45 min'], ['Work on Essay', 'No changes yet today']]);
+
+  // Someone else edited the doc, so it still blocks. Then you edit it, and it stays counted.
+  env.run('refresh()');
+  assert.strictEqual(JSON.parse(env.store.STATUS).items.length, 2);
+  env.ctx.Drive.Files.get = () => ({ modifiedTime: new Date().toISOString(), lastModifyingUser: { me: true } });
+  env.run('refresh()');
+  env.ctx.Drive.Files.get = () => ({ modifiedTime: new Date().toISOString(), lastModifyingUser: { me: false } });
+  post(env, { key: 'secret', source: 'projects', day: today, minutes: { 'web:notion.so/team/reading': 45 }, edited: { 'figma:AbCdEfGhIjKlMn': true } });
+  s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.strictEqual(s.blocked, false, 'all three done');
+  assert.deepStrictEqual(s.errors, []);
+});
+
+test('projects: a Drive error is shown and the doc keeps blocking', () => {
+  const projects = [{ name: 'Essay', url: 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit', goal: 'edit', minutes: 30 }];
+  const env = makeEnv({ gmail: [], driveError: 'Drive is down', props: { CANVAS_TOKEN: undefined }, settings: { canvasUrl: '', linkedin: false, projects } });
+  const s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.strictEqual(s.blocked, true);
+  assert.ok(s.errors.some((e) => /google docs: Drive is down/.test(e)));
+  assert.ok(!s.errors.some((e) => /projects: no report/.test(e)), 'a Docs-only edit goal does not need Chrome');
+});
+
+test('projects: the hub and the extension work out the same keys and clean the same way', async () => {
+  const { parseProject, cleanProjects } = await import('../extension/lib.js');
+  const env = makeEnv({ gmail: [] });
+  const urls = [
+    'https://www.figma.com/design/AbCdEfGhIjKlMn/Squad?node-id=1-2',
+    'figma.com/file/ZyXwVuTsRqPo',
+    'docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit#gid=0',
+    'https://github.com/Kodozki/Clearance.git',
+    'https://www.Notion.so/Team/Reading/',
+    'app.mural.co',
+    'not a link',
+  ];
+  for (const u of urls) {
+    const ext = parseProject(u);
+    const hub = env.run('parseProject_(' + JSON.stringify(u) + ')');
+    assert.strictEqual(hub ? hub.key : null, ext ? ext.key : null, u);
+  }
+  const raw = [
+    { name: '', url: 'https://github.com/kodozki/clearance', goal: 'edit', minutes: 30 },
+    { name: 'Dupe', url: 'github.com/Kodozki/clearance', goal: 'time', minutes: 30 },
+    { name: 'Site', url: 'notion.so/x', goal: 'edit', minutes: 3 },
+  ];
+  const ext = cleanProjects(raw);
+  assert.deepStrictEqual(ext.map((p) => [p.goal, p.minutes]), [['edit', 30], ['time', 30]], 'no duplicates, websites are time only, minutes kept sensible');
+  const hub = JSON.parse(JSON.stringify(env.run('cleanProjects_(' + JSON.stringify(raw) + ')')));
+  assert.deepStrictEqual(hub.map((p) => [p.goal, p.minutes]), [['edit', 30], ['time', 30]]);
 });

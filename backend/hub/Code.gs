@@ -7,6 +7,8 @@
  * reports sent to it:
  *   - Canvas work due soon and LinkedIn messages waiting on you, sent by
  *     the Chrome extension, which reads them through your normal logins
+ *   - time spent on your projects in Chrome, and Figma and GitHub edits,
+ *     also sent by the extension. Google Docs edits it checks itself.
  *   - a separate school inbox, sent by the optional school script
  * It saves one answer, blocked or clear, which the Chrome extension and
  * the iPhone Shortcut read from this web app.
@@ -26,6 +28,7 @@
 const CONFIG = {
   dueWindowHours: 48,
   linkedinStaleMinutes: 120,
+  projectsStaleMinutes: 120,
   maxLinkedinItems: 15,
   // Unread Canvas announcements do not block. Set to true to count
   // announcements from the last 14 days.
@@ -54,6 +57,8 @@ const DEFAULT_SETTINGS = {
   tasks: false, // block until Google Tasks due today or earlier are done
   timeZone: 'America/Los_Angeles', // when "today" starts
   freeAfter: '', // like "22:00". From then until midnight nothing blocks. Empty means never.
+  projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
+  githubUser: '', // your GitHub username, for GitHub projects
 };
 
 // Senders that never block, for everyone. A word like "noreply" matches any
@@ -137,7 +142,128 @@ function cleanSettings_(raw) {
   if (typeof raw.tasks === 'boolean') out.tasks = raw.tasks;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
+  out.projects = cleanProjects_(raw.projects);
+  if (/^[A-Za-z0-9-]{1,39}$/.test(String(raw.githubUser || ''))) out.githubUser = raw.githubUser;
   return out;
+}
+
+/* ---------- projects ---------- */
+
+/**
+ * What a project link points to. Same rules as parseProject in the
+ * extension's lib.js, so both work out the same key.
+ */
+function parseProject_(url) {
+  let text = String(url || '').trim();
+  if (!text) return null;
+  if (!/^https?:\/\//i.test(text)) text = 'https://' + text;
+  const m0 = /^https?:\/\/([^\/?#:]+)(?::\d+)?([^?#]*)/i.exec(text);
+  if (!m0 || !/\.[a-z]{2,}$/i.test(m0[1])) return null;
+  const host = m0[1].toLowerCase().replace(/^www\./, '');
+  const path = m0[2] || '/';
+  let m;
+  if (host === 'figma.com' && (m = /^\/(?:design|file|board|proto|slides)\/([A-Za-z0-9]{10,})/.exec(path))) {
+    return { type: 'figma', key: 'figma:' + m[1], id: m[1], canEdit: true };
+  }
+  if (host === 'docs.google.com' && (m = /^\/(document|spreadsheets|presentation|forms)\/d\/([A-Za-z0-9_-]{20,})/.exec(path))) {
+    return { type: 'gdoc', key: 'gdoc:' + m[2], id: m[2], canEdit: true };
+  }
+  if (host === 'github.com' && (m = /^\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)/.exec(path))) {
+    const repo = (m[1] + '/' + m[2].replace(/\.git$/, '')).toLowerCase();
+    return { type: 'github', key: 'github:' + repo, id: repo, canEdit: true };
+  }
+  const prefix = path.replace(/\/+$/, '').toLowerCase();
+  return { type: 'web', key: 'web:' + host + prefix, id: host + prefix, host: host, canEdit: false };
+}
+
+function cleanProjects_(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = {};
+  const out = [];
+  for (let i = 0; i < raw.length && out.length < 5; i++) {
+    const r = raw[i];
+    if (!r || typeof r !== 'object') continue;
+    const p = parseProject_(r.url);
+    if (!p || seen[p.key]) continue;
+    seen[p.key] = true;
+    const minutes = Number(r.minutes);
+    out.push({
+      name: String(r.name || '').trim().slice(0, 40) || p.id,
+      url: String(r.url).trim().slice(0, 300),
+      goal: r.goal === 'edit' && p.canEdit ? 'edit' : 'time',
+      minutes: Number.isInteger(minutes) && minutes >= 5 && minutes <= 600 ? minutes : 30,
+    });
+  }
+  return out;
+}
+
+/** Keeps a projects report from the extension to plain numbers and true values. */
+function cleanProjectsReport_(body, now) {
+  const minutes = {};
+  const edited = {};
+  const ok = function (k) { return typeof k === 'string' && k.length <= 200 && /^(figma|gdoc|github|web):/.test(k); };
+  Object.keys(body.minutes || {}).slice(0, 20).forEach(function (k) {
+    const n = Number(body.minutes[k]);
+    if (ok(k) && Number.isInteger(n) && n >= 0 && n <= 1440) minutes[k] = n;
+  });
+  Object.keys(body.edited || {}).slice(0, 20).forEach(function (k) {
+    if (ok(k) && body.edited[k] === true) edited[k] = true;
+  });
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day || '')) ? body.day : '';
+  return { day: day, minutes: minutes, edited: edited, reportedAt: now.toISOString() };
+}
+
+/**
+ * Checks Google Docs projects with an "any change today" goal. A file counts
+ * when its last change today was yours. Once counted it stays counted until
+ * midnight, even if someone else edits after you.
+ */
+function checkDocEdits_(props, now, s) {
+  const day = dayKey_(now, s);
+  const prev = readJson_(props, 'PROJECT_DOCS');
+  const state = prev && prev.day === day ? prev : { day: day, edited: {} };
+  s.projects.forEach(function (project) {
+    const p = parseProject_(project.url);
+    if (project.goal !== 'edit' || p.type !== 'gdoc' || state.edited[p.key]) return;
+    const f = Drive.Files.get(p.id, { fields: 'modifiedTime,lastModifyingUser(me)', supportsAllDrives: true });
+    const mine = f && f.lastModifyingUser && f.lastModifyingUser.me;
+    if (mine && f.modifiedTime && dayKey_(new Date(f.modifiedTime), s) === day) state.edited[p.key] = true;
+  });
+  props.setProperty('PROJECT_DOCS', JSON.stringify(state));
+  return state;
+}
+
+/** One item per project whose goal for today is not met yet. */
+function projectItems_(props, now, s, errors) {
+  if (!s.projects.length) return [];
+  const day = dayKey_(now, s);
+  const needsChrome = s.projects.some(function (p) { return parseProject_(p.url).type !== 'gdoc' || p.goal === 'time'; });
+  const report = readJson_(props, 'PROJECTS_REPORT');
+  if (needsChrome) {
+    if (!report) {
+      errors.push('projects: no report yet (open Chrome with the Clearance extension)');
+    } else {
+      const minutes = Math.round((now.getTime() - Date.parse(report.reportedAt)) / 60000);
+      if (minutes > CONFIG.projectsStaleMinutes) errors.push('projects: last report from Chrome was ' + minutes + ' min ago');
+    }
+  }
+  const today = report && report.day === day ? report : { minutes: {}, edited: {} };
+  const docs = readJson_(props, 'PROJECT_DOCS');
+  const docEdits = docs && docs.day === day ? docs.edited : {};
+  const items = [];
+  s.projects.forEach(function (project) {
+    const p = parseProject_(project.url);
+    const url = /^https:\/\//.test(project.url) ? project.url : 'https://' + project.url;
+    if (project.goal === 'edit') {
+      if (today.edited[p.key] || docEdits[p.key]) return;
+      items.push({ source: 'projects', kind: 'project', title: 'Work on ' + project.name, detail: 'No changes yet today', goal: 'edit', at: '', url: url });
+    } else {
+      const done = today.minutes[p.key] || 0;
+      if (done >= project.minutes) return;
+      items.push({ source: 'projects', kind: 'project', title: 'Work on ' + project.name, detail: done + ' of ' + project.minutes + ' min', goal: 'time', at: '', url: url });
+    }
+  });
+  return items;
 }
 
 /**
@@ -211,6 +337,7 @@ function doGet(e) {
  *   {key, items}                   from the school script every 5 minutes
  *   {key, source: 'canvas', items} from the Chrome extension every 5 minutes
  *   {key, source: 'linkedin', items} from the Chrome extension every 5 minutes
+ *   {key, source: 'projects', day, minutes, edited} from the extension every 5 minutes
  *   {key, source: 'settings', settings} from the extension's settings page
  * Each report is saved on its own, then the status is rebuilt right away so
  * finishing something unblocks without waiting for the 10 minute timer.
@@ -238,6 +365,10 @@ function doPost(e) {
     if (props.getProperty('CANVAS_TOKEN')) return json_({ ok: true, ignored: 'hub checks Canvas itself' });
     items = cleanCanvasItems_(list);
     props.setProperty('CANVAS_REPORT', JSON.stringify({ items: items, reportedAt: now.toISOString() }));
+  } else if (body.source === 'projects') {
+    const report = cleanProjectsReport_(body, now);
+    props.setProperty('PROJECTS_REPORT', JSON.stringify(report));
+    items = Object.keys(report.minutes).concat(Object.keys(report.edited));
   } else if (body.source === 'linkedin') {
     items = cleanLinkedinItems_(list);
     props.setProperty('LINKEDIN_REPORT', JSON.stringify({ items: items, reportedAt: now.toISOString() }));
@@ -352,6 +483,13 @@ function refresh() {
     const tasks = s.tasks
       ? collect('tasks', function () { return getTaskItems_(now, s); }, { items: (prevPersonal && prevPersonal.tasks) || [] })
       : [];
+    if (s.projects.some(function (p) { return p.goal === 'edit' && parseProject_(p.url).type === 'gdoc'; })) {
+      try {
+        checkDocEdits_(props, now, s);
+      } catch (err) {
+        errors.push('google docs: ' + (err && err.message ? err.message : String(err)));
+      }
+    }
     props.setProperty('PERSONAL_REPORT', JSON.stringify({ items: mail, tasks: tasks, applied: applied, errors: errors, checkedAt: now.toISOString() }));
 
     return compose_(props, now);
@@ -374,7 +512,8 @@ function compose_(props, now) {
   const quota = quotaItems_(personal.applied, now, s);
   const linkedin = s.linkedin ? readLinkedinReport_(props, now, errors) : [];
   const tasks = s.tasks ? personal.tasks || [] : [];
-  const status = buildStatus_(due.concat(tasks, quota, linkedin, ann, personal.items || [], school), now.toISOString(), errors);
+  const projects = projectItems_(props, now, s, errors);
+  const status = buildStatus_(due.concat(tasks, projects, quota, linkedin, ann, personal.items || [], school), now.toISOString(), errors);
   status.applied = { count: appliedToday_(personal.applied, now, s), goal: s.dailyApplications };
   const tally = readJson_(props, 'APPLIED_TOTAL');
   if (tally) {
@@ -569,6 +708,7 @@ function buildStatus_(items, checkedAt, errors) {
       quota: count('quota'),
       linkedin: count('linkedin'),
       tasks: count('task'),
+      projects: count('project'),
     },
     checkedAt: checkedAt,
     errors: errors,
@@ -806,6 +946,7 @@ function describe_(item, now) {
   if (item.kind === 'quota') return item.title + ' (' + item.detail + ')';
   if (item.kind === 'linkedin') return 'Reply to ' + (item.from || 'someone') + ' on LinkedIn';
   if (item.kind === 'task') return item.title + (item.overdue ? ' (overdue)' : ' (due today)');
+  if (item.kind === 'project') return item.title + ' (' + item.detail + ')';
   return 'Email from ' + (item.from || 'someone') + ': ' + item.title;
 }
 

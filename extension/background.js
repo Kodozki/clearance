@@ -8,6 +8,7 @@ import {
   RULE_ID, blockRule, hubRequestUrl, canvasItems, canvasPaths, COUNT_ANNOUNCEMENTS,
   LINKEDIN_BASE, profileUrn, linkedinConversationsPath, conversationList, linkedinItems,
   cleanSettings, LEGACY_SETTINGS, cleanSites,
+  parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday,
 } from './lib.js';
 
 const POLL_MINUTES = 5;
@@ -120,6 +121,92 @@ export async function reportLinkedin(hubUrl, apiKey, now = new Date()) {
   return items.length;
 }
 
+/* ---------- projects ---------- */
+
+/** Today's progress, starting fresh when the date changed. */
+async function todaysProgress(settings, now = new Date()) {
+  const day = dayIn(now, settings.timeZone);
+  const { projectProgress: p } = await chrome.storage.local.get(['projectProgress']);
+  return p && p.day === day ? p : { day, minutes: {}, edited: {} };
+}
+
+/**
+ * Runs every minute. If Chrome is in front, you are not idle, and the tab you
+ * are on belongs to a project with a time goal, that project gets a minute.
+ * Reaching a goal checks with the hub right away so the block lifts.
+ */
+export async function trackMinute(now = new Date()) {
+  const settings = cleanSettings((await chrome.storage.local.get(['settings'])).settings);
+  const timed = settings.projects.filter((p) => p.goal === 'time');
+  if (!timed.length) return;
+  if ((await chrome.idle.queryState(120)) !== 'active') return;
+  const win = await chrome.windows.getLastFocused().catch(() => null);
+  if (!win || !win.focused) return;
+  const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
+  if (!tab || !tab.url) return;
+  const before = await todaysProgress(settings, now);
+  const after = addProjectMinute(before, timed, tab.url, before.day);
+  if (JSON.stringify(after) === JSON.stringify(before)) return;
+  await chrome.storage.local.set({ projectProgress: after });
+  const reached = timed.some((p) => {
+    const key = parseProject(p.url).key;
+    return (before.minutes[key] || 0) < p.minutes && after.minutes[key] >= p.minutes;
+  });
+  if (reached) poll(true);
+}
+
+async function figmaGet(path, token) {
+  const res = await fetch('https://api.figma.com/v1' + path, { headers: { 'X-Figma-Token': token } });
+  if (res.status === 403 || res.status === 401) throw new Error('Figma did not accept your access token. Make a new one in Figma and paste it in Clearance settings.');
+  if (res.status === 404) throw new Error('Figma could not find one of your project files. Check the link in Clearance settings.');
+  if (!res.ok) throw new Error('Figma returned ' + res.status);
+  return res.json();
+}
+
+async function githubGet(path, token) {
+  const headers = { Accept: 'application/vnd.github+json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await fetch('https://api.github.com' + path, { headers });
+  if (res.status === 404) throw new Error('GitHub could not find one of your project repos. If it is private, add a GitHub token in Clearance settings.');
+  if (res.status === 401) throw new Error('GitHub did not accept your token. Make a new one and paste it in Clearance settings.');
+  if (res.status === 403 || res.status === 429) throw new Error('GitHub is limiting requests right now. Adding a GitHub token in settings raises the limit.');
+  if (!res.ok) throw new Error('GitHub returned ' + res.status);
+  return res.json();
+}
+
+/**
+ * Checks Figma and GitHub projects with an "any change today" goal, then sends
+ * today's minutes and edits to the hub. Google Docs edits are checked by the
+ * hub itself. An edit stays counted for the rest of the day.
+ */
+export async function reportProjects(hubUrl, apiKey, settings, now = new Date()) {
+  const progress = await todaysProgress(settings, now);
+  const { figmaToken, githubToken } = await chrome.storage.local.get(['figmaToken', 'githubToken']);
+  const problems = [];
+  let figmaMe = null;
+  for (const project of settings.projects) {
+    const p = parseProject(project.url);
+    if (project.goal !== 'edit' || progress.edited[p.key]) continue;
+    try {
+      if (p.type === 'figma') {
+        if (!figmaToken) throw new Error('Add a Figma access token in Clearance settings so it can see your Figma edits.');
+        if (!figmaMe) figmaMe = (await figmaGet('/me', figmaToken)).id;
+        const data = await figmaGet('/files/' + p.id + '/versions', figmaToken);
+        if (figmaEditedToday(data.versions, figmaMe, progress.day, settings.timeZone)) progress.edited[p.key] = true;
+      } else if (p.type === 'github') {
+        if (!settings.githubUser) throw new Error('Add your GitHub username in Clearance settings so it can see your pushes.');
+        const activity = await githubGet('/repos/' + p.id + '/activity?time_period=day&per_page=30&actor=' + encodeURIComponent(settings.githubUser), githubToken);
+        if (githubWorkedToday(activity, settings.githubUser, progress.day, settings.timeZone)) progress.edited[p.key] = true;
+      }
+    } catch (err) {
+      problems.push(String((err && err.message) || err));
+    }
+  }
+  await chrome.storage.local.set({ projectProgress: progress });
+  await sendReport(hubUrl, apiKey, 'projects', { day: progress.day, minutes: progress.minutes, edited: progress.edited });
+  if (problems.length) throw new Error([...new Set(problems)].join(' '));
+}
+
 /** Asks the hub for the status, saves it and updates the block. */
 export async function poll(refresh = false) {
   const stored = await chrome.storage.local.get(['hubUrl', 'apiKey', 'settings']);
@@ -159,6 +246,16 @@ export async function poll(refresh = false) {
   } else {
     await chrome.storage.local.set({ linkedinError: null });
   }
+  if (settings.projects.length) {
+    try {
+      await reportProjects(hubUrl, apiKey, settings);
+      await chrome.storage.local.set({ projectsError: null });
+    } catch (err) {
+      await chrome.storage.local.set({ projectsError: String((err && err.message) || err) });
+    }
+  } else {
+    await chrome.storage.local.set({ projectsError: null });
+  }
   try {
     const res = await fetch(hubRequestUrl(hubUrl, apiKey, refresh), { cache: 'no-store', redirect: 'follow' });
     const data = await res.json();
@@ -181,6 +278,7 @@ export async function reapply() {
 
 function startTimer() {
   chrome.alarms.create('poll', { periodInMinutes: POLL_MINUTES });
+  chrome.alarms.create('track', { periodInMinutes: 1 });
 }
 
 if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
@@ -203,6 +301,7 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'poll') poll(false);
     if (alarm.name === 'test-end') endTest();
+    if (alarm.name === 'track') trackMinute().catch(() => {});
   });
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === 'refresh') {

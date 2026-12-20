@@ -1,6 +1,6 @@
 # Clearance
 
-Clearance blocks the sites you pick (YouTube, X and Instagram to start) until you've actually done your work, then unblocks them. It checks your Google Tasks, your school or work email, Canvas, your daily job applications and your LinkedIn replies on its own, so there's no box to tick to get around it. Students and people with jobs can both use it: turn on only what fits you. It works in Chrome on a laptop and on an iPhone, and it's free to run.
+Clearance blocks the sites you pick (YouTube, X and Instagram to start) until you've actually done your work, then unblocks them. It checks your Google Tasks, your projects, your school or work email, Canvas, your daily job applications and your LinkedIn replies on its own, so there's no box to tick to get around it. Students and people with jobs can both use it: turn on only what fits you. It works in Chrome on a laptop and on an iPhone, and it's free to run.
 
 ![Blocked page](docs/blocked.jpg)
 
@@ -10,6 +10,9 @@ You choose which of these to turn on in the extension's settings.
 
 - **Canvas:** an assignment, quiz or graded discussion due in the next 48 hours that you haven't submitted or marked done.
 - **Google Tasks:** a task due today or earlier that isn't checked off, from any of your lists. These are the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks with no date never block.
+- **Projects:** up to 5 things you work on, each with its own goal. Paste a link and pick one:
+  - **Any change today:** for a Figma file, a Google Doc, Sheet or Slides, or a GitHub repo. It clears once you've edited the file or pushed to the repo today. Figma edits count from the desktop app too.
+  - **Time in Chrome:** for any site, like Notion, Canva or an online course. Minutes count only while that page is the tab in front, Chrome is the app in front, and you've used the mouse or keyboard in the last 2 minutes.
 - **Email:** an unread email from the last 3 days from one domain, like your school (`yourschool.edu`) or your company (`yourcompany.com`). Promotions, social tabs, noreply addresses and any senders you list are skipped.
 - **Applications:** fewer than your daily goal of job or internship applications. Each "thanks for applying" email since midnight counts as one; rejections don't.
 - **LinkedIn:** a conversation from the last 7 days where the other person sent the last message. Reply, react to their message, or archive it if it needs no answer. Sponsored messages never count.
@@ -25,19 +28,20 @@ You can also pick a **free time**, like 10 PM. From then until midnight nothing 
 ## How it works
 
 ```
- Canvas, LinkedIn ──> Chrome extension ──┐
-                                         ├──> Hub (Apps Script in your Google account) ──> Chrome extension
- Gmail ──────────────────────────────────┘                     ^                       └──> iPhone Shortcut
+ Canvas, LinkedIn, project time,
+ Figma and GitHub edits ──> Chrome extension ─┐
+                                              ├──> Hub (Apps Script in your Google account) ──> Chrome extension
+ Gmail, Google Tasks, Google Docs edits ──────┘                     ^                       └──> iPhone Shortcut
                                                                |
  School Gmail, if it's a separate account ──> School reporter (optional)
 ```
 
 - **Hub** (`backend/hub`): a Google Apps Script web app that runs in your own Google account. Every 10 minutes it checks your Gmail, merges in what the extension and school reporter sent, and saves one answer: blocked or clear. If a source fails, it keeps that source's last answer instead of unblocking.
-- **Chrome extension** (`extension`): reads Canvas and LinkedIn through your normal logins, sends what it found to the hub, and turns a redirect rule on or off. Only full pages on your blocked sites are blocked, so YouTube videos embedded in Canvas still play. Losing Wi-Fi doesn't unblock anything.
+- **Chrome extension** (`extension`): reads Canvas and LinkedIn through your normal logins, counts minutes on your project tabs, checks Figma and GitHub for your edits, sends what it found to the hub, and turns a redirect rule on or off. Only full pages on your blocked sites are blocked, so YouTube videos embedded in Canvas still play. Losing Wi-Fi doesn't unblock anything.
 - **School reporter** (`backend/school`, optional): for people whose school email is a separate Google account. Every 5 minutes it sends your unread school mail to the hub.
 - **iPhone Shortcut** (`phone/Clearance Check.shortcut`): runs when you open the YouTube, X or Instagram app, asks the hub, and sends you back to the Home Screen with the reason if you're blocked.
 
-Your data stays in your own Google account. The scripts use the read-only Gmail scope and only read subject lines and senders. Every request to the hub needs your API key, so the web app link by itself shows nothing.
+Your data stays in your own Google account. The scripts use read-only scopes: Gmail (only subject lines and senders), Tasks, and Drive file details (only when a Google Doc was last changed and by whom, never what's in it). Every request to the hub needs your API key, so the web app link by itself shows nothing.
 
 ## Setup (about 5 minutes)
 
@@ -62,6 +66,7 @@ The settings page walks you through this in three steps. Use the Google account 
 
 Fill in what you want checked, then click **Save and test**:
    - **Block until today's Google Tasks are done:** tick it to turn it on.
+   - **Projects:** click **Add a project**, name it, paste its link and pick a goal. A Figma project with "Any change today" needs a Figma access token (Figma > Settings > Security > Generate new token, with read access to File versions and Current user). A GitHub project needs your username, plus a token if the repo is private. Tokens stay in your browser and never go to the hub.
    - **Email ending to keep up with:** like `yourschool.edu` or `yourcompany.com`.
    - **Canvas address** (students): what you see in the address bar on Canvas, like `canvas.yourschool.edu`.
    - **Senders to ignore:** mass mail that shouldn't block.

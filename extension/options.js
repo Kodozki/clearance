@@ -1,10 +1,11 @@
 import {
   isValidHubUrl, canvasOrigin, cleanSettings, HUB_TEMPLATE_URL, cleanSites, siteFromInput, siteOrigins, rankHistory, MAX_SITES,
+  parseProject, projectOrigins, MAX_PROJECTS,
 } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
 
-chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites']).then(({ hubUrl, apiKey, settings, sites: saved }) => {
+chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken']).then(({ hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken }) => {
   const s = cleanSettings(settings);
   sites = cleanSites(saved);
   renderSites();
@@ -18,6 +19,74 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites']).then(({ hubU
   $('linkedin').checked = s.linkedin;
   $('tasks').checked = s.tasks;
   $('freeAfter').value = s.freeAfter;
+  $('githubUser').value = s.githubUser;
+  $('figmaToken').value = figmaToken || '';
+  $('githubToken').value = githubToken || '';
+  s.projects.forEach(addProjectRow);
+  updateAccounts();
+});
+
+/* ---------- projects ---------- */
+
+function addProjectRow(project) {
+  const li = document.createElement('li');
+  li.innerHTML = `
+    <div class="prow"><input type="text" class="pname" placeholder="Name, like Squad" maxlength="40"><button class="remove" title="Remove this project">×</button></div>
+    <input type="text" class="plink" placeholder="Paste a link: figma.com/design/…, docs.google.com/…, github.com/you/repo, or any site" spellcheck="false">
+    <span class="kind"></span>
+    <div class="goalrow">
+      <select class="pgoal"><option value="edit">Any change today</option><option value="time">Time in Chrome</option></select>
+      <input type="number" class="pmin" min="5" max="600" step="5"><span class="pminlabel">minutes</span>
+    </div>`;
+  const q = (c) => li.querySelector(c);
+  q('.pname').value = (project && project.name) || '';
+  q('.plink').value = (project && project.url) || '';
+  q('.pgoal').value = (project && project.goal) || 'edit';
+  q('.pmin').value = String((project && project.minutes) || 30);
+  q('.remove').addEventListener('click', () => { li.remove(); updateAccounts(); });
+  q('.plink').addEventListener('input', () => { updateRow(li); updateAccounts(); });
+  q('.pgoal').addEventListener('change', () => { updateRow(li); updateAccounts(); });
+  $('projects').append(li);
+  updateRow(li);
+}
+
+/** Shows what the link is, and turns off "Any change today" for sites Clearance cannot see edits on. */
+function updateRow(li) {
+  const q = (c) => li.querySelector(c);
+  const text = q('.plink').value.trim();
+  const p = parseProject(text);
+  const editOption = q('.pgoal option[value=edit]');
+  editOption.disabled = !!p && !p.canEdit;
+  if (p && !p.canEdit) q('.pgoal').value = 'time';
+  q('.kind').textContent = !text ? '' : p ? p.label : 'That does not look like a link';
+  q('.kind').classList.toggle('bad', !!text && !p);
+  const timed = q('.pgoal').value === 'time';
+  q('.pmin').classList.toggle('hidden', !timed);
+  q('.pminlabel').classList.toggle('hidden', !timed);
+}
+
+function readProjects() {
+  return [...document.querySelectorAll('#projects li')].map((li) => ({
+    name: li.querySelector('.pname').value.trim(),
+    url: li.querySelector('.plink').value.trim(),
+    goal: li.querySelector('.pgoal').value,
+    minutes: Number(li.querySelector('.pmin').value),
+  }));
+}
+
+/** Shows the Figma and GitHub fields only when a project needs them. */
+function updateAccounts() {
+  const edits = readProjects().filter((p) => p.goal === 'edit').map((p) => parseProject(p.url)).filter(Boolean);
+  $('figmaRow').classList.toggle('hidden', !edits.some((p) => p.type === 'figma'));
+  $('githubRow').classList.toggle('hidden', !edits.some((p) => p.type === 'github'));
+  $('addProject').classList.toggle('hidden', document.querySelectorAll('#projects li').length >= MAX_PROJECTS);
+}
+
+$('addProject').addEventListener('click', () => {
+  addProjectRow(null);
+  updateAccounts();
+  const rows = document.querySelectorAll('#projects li');
+  rows[rows.length - 1].querySelector('.pname').focus();
 });
 
 /* ---------- connecting the hub ---------- */
@@ -213,12 +282,26 @@ $('save').addEventListener('click', async () => {
   if (canvasUrl === null) return show('That Canvas address does not look right. Try something like canvas.yourschool.edu.', false);
   if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) return show('The email ending should look like yourschool.edu or yourcompany.com.', false);
   if (!Number.isInteger(daily) || daily < 0 || daily > 20) return show('Applications per day should be a whole number from 0 to 20.', false);
+  const projects = readProjects().filter((p) => p.url || p.name);
+  for (const p of projects) {
+    const parsed = parseProject(p.url);
+    if (!parsed) return show('The link for ' + (p.name || 'a project') + ' does not look right. Paste the address from your browser.', false);
+    if (p.goal === 'time' && !(Number.isInteger(p.minutes) && p.minutes >= 5 && p.minutes <= 600)) return show('Minutes for ' + (p.name || 'a project') + ' should be from 5 to 600.', false);
+  }
+  const githubUser = $('githubUser').value.trim().replace(/^@/, '');
+  const figmaToken = $('figmaToken').value.trim();
+  const edits = projects.filter((p) => p.goal === 'edit').map((p) => parseProject(p.url));
+  if (edits.some((p) => p.type === 'figma') && !figmaToken) return show('Add a Figma access token so Clearance can see your Figma changes, or switch that project to Time in Chrome.', false);
+  if (edits.some((p) => p.type === 'github') && !/^[A-Za-z0-9-]{1,39}$/.test(githubUser)) return show('Add your GitHub username so Clearance can see your pushes.', false);
 
-  // Chrome only lets Clearance read your Canvas after you allow it here, and
-  // it has to be asked right after the click.
-  if (canvasUrl) {
-    const granted = await chrome.permissions.request({ origins: [canvasUrl + '/*'] });
-    if (!granted) return show('Clearance needs permission to read ' + canvasUrl + ' to check Canvas.', false);
+  // Chrome only lets Clearance read your Canvas, and see which project tab is
+  // open, after you allow it here. It has to be asked right after the click.
+  const origins = [];
+  if (canvasUrl) origins.push(canvasUrl + '/*');
+  projects.filter((p) => p.goal === 'time').forEach((p) => origins.push(...projectOrigins(p)));
+  if (origins.length) {
+    const granted = await chrome.permissions.request({ origins: [...new Set(origins)] });
+    if (!granted) return show('Clearance needs your OK to read Canvas and see when your project tabs are open.', false);
   }
 
   const settings = cleanSettings({
@@ -230,14 +313,16 @@ $('save').addEventListener('click', async () => {
     tasks: $('tasks').checked,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     freeAfter: $('freeAfter').value,
+    projects,
+    githubUser,
   });
   $('save').disabled = true;
   show('Testing…', true);
-  await chrome.storage.local.set({ hubUrl, apiKey, settings });
+  await chrome.storage.local.set({ hubUrl, apiKey, settings, figmaToken, githubToken: $('githubToken').value.trim() });
   const state = await chrome.runtime.sendMessage({ type: 'refresh' });
   $('save').disabled = false;
   if (state.lastError) return show('Saved, but the test failed: ' + state.lastError, false);
-  const problems = [state.settingsError, state.canvasError, state.linkedinError].filter(Boolean);
+  const problems = [state.settingsError, state.canvasError, state.linkedinError, state.projectsError].filter(Boolean);
   if (problems.length) return show('Saved, but: ' + problems.join(' '), false);
   const s = state.status;
   if (s.freeAfter) return show('Working. It is free time now, so nothing is blocked until midnight.', true);

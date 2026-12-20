@@ -14,6 +14,7 @@ function demoState() {
           { kind: 'due', title: 'Rank every pigeon on Library Walk', course: 'BIRD 101', at: iso(3), url: '#' },
           { kind: 'due', title: 'Essay: Is a hot dog a sandwich?', course: 'SNAX 12', at: iso(20), url: '#' },
           { kind: 'task', title: 'Send the weekly report', list: 'Work', day: '', overdue: true, at: '', url: '#' },
+          { kind: 'project', title: 'Work on Squad', detail: '25 of 60 min', goal: 'time', at: '', url: '#' },
           { kind: 'quota', title: 'Send 2 more applications today', detail: '1 of 3 done', at: '', url: '' },
           { kind: 'linkedin', title: 'A pigeon is waiting for your reply', from: 'Pigeon (not real)', at: iso(-3), url: '#' },
           { kind: 'announcement', title: 'Class is now held on a trampoline', course: 'BOUNCE 9', at: iso(-2), url: '#' },
@@ -119,6 +120,7 @@ function tagFor(item) {
   if (item.kind === 'quota') return { text: item.detail || 'Applications', cls: 'tag due' };
   if (item.kind === 'linkedin') return { text: 'LinkedIn', cls: 'tag mail' };
   if (item.kind === 'task') return { text: item.overdue ? 'Overdue task' : 'Due today', cls: item.overdue ? 'tag urgent' : 'tag due' };
+  if (item.kind === 'project') return { text: item.detail || 'Project', cls: 'tag due' };
   return { text: item.account === 'school' ? 'School email' : 'Email', cls: 'tag mail' };
 }
 
@@ -128,6 +130,7 @@ function actionFor(item) {
   if (item.kind === 'quota') return 'Counted from "thanks for applying" emails';
   if (item.kind === 'linkedin') return 'Reply, react or archive it on LinkedIn';
   if (item.kind === 'task') return 'Check it off in Google Tasks';
+  if (item.kind === 'project') return item.goal === 'edit' ? 'Open it and make a change' : 'Open it. Time counts while it is the tab in front';
   return 'Read it in Gmail';
 }
 
