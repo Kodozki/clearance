@@ -459,7 +459,8 @@ test('blocks until 3 applications are confirmed today, counting a repeated email
   ] });
   let s = JSON.parse(JSON.stringify(env.run('refresh()')));
   assert.strictEqual(s.blocked, true);
-  assert.deepStrictEqual(s.applied, { count: 2, goal: 3 });
+  const today = env.run('dayKey_(new Date())');
+  assert.deepStrictEqual(s.applied, { count: 2, goal: 3, total: 2, since: today });
   const q = s.items.find((i) => i.kind === 'quota');
   assert.strictEqual(q.title, 'Send 1 more application today');
   assert.strictEqual(q.detail, '2 of 3 done');
@@ -478,7 +479,7 @@ test('blocks until 3 applications are confirmed today, counting a repeated email
     : get(u, id, o);
   s = JSON.parse(JSON.stringify(env.run('refresh()')));
   assert.strictEqual(s.blocked, false);
-  assert.deepStrictEqual(s.applied, { count: 3, goal: 3 });
+  assert.deepStrictEqual(s.applied, { count: 3, goal: 3, total: 3, since: today }, 'the total follows today as it grows');
 });
 
 test('yesterday\'s applications do not count today, and a Gmail error keeps today\'s count', () => {
@@ -689,4 +690,44 @@ test('a new hub hands out its key once when the extension connects, then never a
 test('a hub that already has a key never gives it out', () => {
   const env = makeEnv();
   assert.deepStrictEqual(JSON.parse(env.run('doGet({ parameter: { pair: "1" } })').text), { error: 'already_set_up' });
+});
+
+test('the running total adds each finished day once, recounted in full, and survives a Gmail error', () => {
+  const thanks = (id) => ({ id, threadId: id, from: 'jobs@' + id + '.example', subject: 'Thanks for applying to ' + id });
+  const env = makeEnv({ quota: true, gmail: [], props: { CANVAS_TOKEN: undefined }, applied: [thanks('a'), thanks('b'), thanks('c')] });
+  const today = env.run('dayKey_(new Date())');
+  const yStart = Date.now() - 30 * HOUR;
+  // Yesterday the hub last saw 2, then a third came in before midnight.
+  env.store.APPLIED_TOTAL = JSON.stringify({ since: '2026-12-01', before: 10, day: '2026-12-18', dayStart: yStart, count: 2 });
+  const s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  const t = JSON.parse(env.store.APPLIED_TOTAL);
+  assert.strictEqual(t.before, 13, 'yesterday recounted in full: 10 + 3');
+  assert.strictEqual(t.day, today);
+  assert.strictEqual(t.count, 3);
+  assert.deepStrictEqual({ total: s.applied.total, since: s.applied.since }, { total: 16, since: '2026-12-01' });
+  assert.ok(env.queries.some((q) => /after:\d{10} before:\d{10}$/.test(q)), 'the finished day is counted between its two midnights');
+
+  // Running again the same day does not add yesterday twice.
+  env.run('refresh()');
+  assert.strictEqual(JSON.parse(env.store.APPLIED_TOTAL).before, 13);
+
+  // A Gmail error keeps the total instead of losing it.
+  env.ctx.Gmail.Users.Messages.list = () => { throw new Error('quota hit'); };
+  const s2 = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.strictEqual(s2.applied.total, 16);
+});
+
+test('no daily goal means no counting and no total', () => {
+  const env = makeEnv({ gmail: [], props: { CANVAS_TOKEN: undefined } });
+  const s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.strictEqual(env.store.APPLIED_TOTAL, undefined);
+  assert.strictEqual(s.applied.total, undefined);
+});
+
+test('application total text in the extension', async () => {
+  const { appliedText } = await import('../extension/ui.js');
+  assert.strictEqual(appliedText(undefined), null);
+  assert.strictEqual(appliedText({ count: 0, goal: 0 }), null, 'no total when the goal is off');
+  assert.deepStrictEqual(appliedText({ total: 27, since: '2026-12-01' }), { label: '27 applications', note: 'sent since Dec 1.' });
+  assert.deepStrictEqual(appliedText({ total: 1, since: '2026-12-19' }), { label: '1 application', note: 'sent since Dec 19.' });
 });

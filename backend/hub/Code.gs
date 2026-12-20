@@ -341,6 +341,7 @@ function refresh() {
     let applied;
     try {
       applied = s.dailyApplications > 0 ? countApplications_(now, s) : { day: day, count: 0, companies: [] };
+      if (s.dailyApplications > 0) tallyApplications_(props, applied, now, s);
     } catch (err) {
       errors.push('applications: ' + (err && err.message ? err.message : String(err)));
       const prev = prevPersonal && prevPersonal.applied;
@@ -373,6 +374,11 @@ function compose_(props, now) {
   const tasks = s.tasks ? personal.tasks || [] : [];
   const status = buildStatus_(due.concat(tasks, quota, linkedin, ann, personal.items || [], school), now.toISOString(), errors);
   status.applied = { count: appliedToday_(personal.applied, now, s), goal: s.dailyApplications };
+  const tally = readJson_(props, 'APPLIED_TOTAL');
+  if (tally) {
+    status.applied.total = (tally.before || 0) + (tally.count || 0);
+    status.applied.since = tally.since;
+  }
   status.streak = streakView_(updateStreak_(props, status, now, s), now, s);
   props.setProperty('STATUS', JSON.stringify(status));
   return status;
@@ -436,8 +442,43 @@ function dayKey_(now, s) {
 
 /** Counts today's "thanks for applying" emails, one per company and role. */
 function countApplications_(now, s) {
-  const midnight = Date.parse(Utilities.formatDate(now, s.timeZone, "yyyy-MM-dd'T'00:00:00XXX"));
-  const q = CONFIG.applicationQuery + ' after:' + Math.floor(midnight / 1000);
+  const found = countBetween_(midnight_(now, s), null);
+  return { day: dayKey_(now, s), count: found.count, companies: found.companies };
+}
+
+function midnight_(now, s) {
+  return Date.parse(Utilities.formatDate(now, s.timeZone, "yyyy-MM-dd'T'00:00:00XXX"));
+}
+
+/**
+ * Keeps a running total of applications since the hub started counting.
+ * Today's count only grows, so the highest one seen is kept. When a new day
+ * starts, the day that just ended is counted once more in full, so a
+ * confirmation that came in after the last check of the night still counts.
+ */
+function tallyApplications_(props, applied, now, s) {
+  const start = midnight_(now, s);
+  const t = readJson_(props, 'APPLIED_TOTAL') || { since: applied.day, before: 0, day: applied.day, dayStart: start, count: 0 };
+  if (t.day !== applied.day) {
+    let last = t.count || 0;
+    try {
+      if (t.dayStart) last = Math.max(last, countBetween_(t.dayStart, start).count);
+    } catch (err) {
+      // keep what was counted during the day
+    }
+    t.before = (t.before || 0) + last;
+    t.day = applied.day;
+    t.dayStart = start;
+    t.count = 0;
+  }
+  t.count = Math.max(t.count || 0, applied.count || 0);
+  props.setProperty('APPLIED_TOTAL', JSON.stringify(t));
+  return t;
+}
+
+/** Counts "thanks for applying" emails from startMs up to endMs (or now), one per company and role. */
+function countBetween_(startMs, endMs) {
+  const q = CONFIG.applicationQuery + ' after:' + Math.floor(startMs / 1000) + (endMs ? ' before:' + Math.floor(endMs / 1000) : '');
   const res = Gmail.Users.Messages.list('me', { q: q, maxResults: 50 });
   const seen = {};
   const companies = [];
@@ -451,7 +492,7 @@ function countApplications_(now, s) {
     seen[key] = true;
     companies.push(clip_(h.subject || '(no subject)', 80));
   });
-  return { day: dayKey_(now, s), count: companies.length, companies: companies.slice(0, 10) };
+  return { count: companies.length, companies: companies.slice(0, 10) };
 }
 
 function readLinkedinReport_(props, now, errors) {

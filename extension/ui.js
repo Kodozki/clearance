@@ -22,7 +22,7 @@ function demoState() {
   return {
     configured: true,
     testUntil: mode === 'test' ? now + 60000 : undefined,
-    status: { blocked: items.length > 0, items, streak: { current: mode === 'clear' ? 5 : 4, best: 9, doneToday: mode === 'clear' }, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
+    status: { blocked: items.length > 0, items, applied: { count: 1, goal: 3, total: 27, since: '2026-12-01' }, streak: { current: mode === 'clear' ? 5 : 4, best: 9, doneToday: mode === 'clear' }, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
     lastOkAt: now - 4 * 60000,
     lastError: null,
   };
@@ -67,6 +67,22 @@ export function streakText(streak) {
   const label = n + '-day streak';
   if (streak.doneToday) return { label, note: 'Today counts.' + best };
   return { label, note: "Clear today's list to make it " + (n + 1) + '.' + best };
+}
+
+/** The running application total, like { label: '27 applications', note: 'sent since Dec 1.' }, or null. */
+export function appliedText(applied) {
+  if (!applied || typeof applied.total !== 'number' || !applied.since) return null;
+  const n = applied.total;
+  const since = new Date(applied.since + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return { label: n + (n === 1 ? ' application' : ' applications'), note: 'sent since ' + since + '.' };
+}
+
+/** Fills the application total line. Empty when the daily goal is off. */
+export function renderApplied(node, applied) {
+  const t = appliedText(applied);
+  node.replaceChildren();
+  if (!t) return;
+  node.append(el('span', 'label', t.label), document.createTextNode(' ' + t.note));
 }
 
 /** Fills a streak line: label in caps, then the sentence. Empty when there is nothing to show. */

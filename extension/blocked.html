@@ -15,6 +15,8 @@
     .clear-box { padding-top: 4px; }
     .streak { color: var(--muted); font-size: 12.5px; margin: -6px 0 16px; }
     .streak:empty { display: none; }
+    .tally .label { color: var(--blue) !important; }
+    .streak:not(:empty) + .tally { margin-top: -12px; }
     .streak .label { color: var(--amber); font-weight: 700; margin-right: 4px; }
   </style>
 </head>
@@ -22,6 +24,7 @@
   <main>
     <div class="site label" id="site"></div>
     <div class="streak" id="streak"></div>
+    <div class="streak tally" id="applied"></div>
 
     <section id="blocked">
       <h1 id="heading">Finish these first</h1>

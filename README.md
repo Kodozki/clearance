@@ -65,7 +65,7 @@ Fill in what you want checked, then click **Save and test**:
    - **Email ending to keep up with:** like `yourschool.edu` or `yourcompany.com`.
    - **Canvas address** (students): what you see in the address bar on Canvas, like `canvas.yourschool.edu`.
    - **Senders to ignore:** mass mail that shouldn't block.
-   - **Applications to send each day:** 0 turns this off.
+   - **Applications to send each day:** 0 turns this off. While it is on, the popup and blocked page also show how many applications you have sent in total since you turned it on.
    - **Block until LinkedIn messages are answered:** tick it to turn it on.
 If you entered a Canvas address, Chrome asks to let Clearance read it. Click **Allow**.
 

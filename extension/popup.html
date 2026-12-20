@@ -12,6 +12,7 @@
     .summary { margin: 0 0 12px; color: var(--muted); }
     .streak { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; }
     .streak:empty { display: none; }
+    .tally .label { color: var(--blue) !important; }
     .streak .label { color: var(--amber); font-weight: 700; margin-right: 4px; }
     .actions { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
     .links { display: flex; gap: 16px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -27,6 +28,7 @@
   </header>
   <div class="body">
     <div class="streak" id="streak"></div>
+    <div class="streak tally" id="applied"></div>
     <p class="summary" id="summary"></p>
     <ul class="items" id="items"></ul>
     <p class="error hidden" id="error"></p>
