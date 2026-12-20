@@ -486,10 +486,11 @@ test('projects in the background: a minute counts only when Chrome is in front, 
   store.hubUrl = 'https://script.google.com/macros/s/a/exec';
   store.apiKey = 'secret';
   const { trackMinute } = await import('../extension/background.js?projects' + Date.now());
-  const now = new Date('2026-12-19T20:00:00Z');
+  const now = new Date();
+  const today = (await import('../extension/lib.js')).dayIn(now, 'America/Los_Angeles');
 
   await trackMinute(now);
-  assert.deepStrictEqual(store.projectProgress, { day: '2026-12-19', minutes: { 'web:notion.so/team/reading': 1 }, edited: {} });
+  assert.deepStrictEqual(store.projectProgress, { day: today, minutes: { 'web:notion.so/team/reading': 1 }, edited: {} });
   idle = 'idle';
   await trackMinute(now);
   idle = 'active';
@@ -507,7 +508,7 @@ test('projects in the background: a minute counts only when Chrome is in front, 
   const report = posts.find((b) => b.source === 'projects');
   assert.ok(report, 'reaching the goal sends a report right away');
   assert.deepStrictEqual(report.minutes, { 'web:notion.so/team/reading': 5 });
-  assert.strictEqual(report.day, '2026-12-19');
+  assert.strictEqual(report.day, today);
 });
 
 test('projects in the background: Figma and GitHub edits are checked with your token and username, and stay counted', async () => {
@@ -610,7 +611,8 @@ test('work time in the background counts work sites and reports the total', asyn
     return { json: async () => ({ ok: true, blocked: false, items: [] }) };
   };
   const { trackMinute, reportProjects } = await import('../extension/background.js?work' + Date.now());
-  const now = new Date('2026-12-19T20:00:00Z');
+  const now = new Date();
+  const today = (await import('../extension/lib.js')).dayIn(now, 'America/Los_Angeles');
   await trackMinute(now);
   tabUrl = 'https://www.youtube.com/watch?v=1';
   await trackMinute(now);

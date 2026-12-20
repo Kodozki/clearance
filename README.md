@@ -24,7 +24,7 @@ If nothing you turned on needs attention, the sites are open.
 
 **Blocked sites:** YouTube, X and Instagram are on the list to start. In settings you can remove them, add any site, or click **Suggest from my history**. That looks at the last 30 days of your Chrome history on your own computer and lists the sites you visit most. Known time sinks like Reddit or Twitch come checked, and work sites like Gmail, Canvas and LinkedIn are never suggested.
 
-You can also pick a **free time**, like 10 PM. From then until midnight nothing blocks, even if your list isn't done, and blocking starts again the next day.
+You can also pick a **free time**, like 10 PM. From then until 6 AM nothing blocks, even if your list isn't done, and blocking starts again in the morning.
 
 ## How it works
 

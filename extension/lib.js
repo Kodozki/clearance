@@ -146,7 +146,7 @@ export const DEFAULT_SETTINGS = {
   linkedin: false, // block until LinkedIn messages are answered
   tasks: false, // block until Google Tasks due today or earlier are done
   timeZone: 'America/Los_Angeles', // when "today" starts
-  freeAfter: '', // like "22:00". From then until midnight nothing blocks. Empty means never.
+  freeAfter: '', // like "22:00". From then until 6 AM nothing blocks. Empty means never.
   projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
   githubUser: '', // your GitHub username, for GitHub projects
   workMinutes: 0, // minutes on work sites each day. 0 turns this off.

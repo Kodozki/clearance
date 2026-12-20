@@ -859,3 +859,14 @@ test('work time blocks until the day\'s minutes are reached', () => {
   const cleaned = JSON.parse(JSON.stringify(env.run('cleanSettings_({ workMinutes: 30, workSites: "Intranet.acme.co, bad", notWorkSites: ["https://www.mail.google.com/x"] })')));
   assert.deepStrictEqual([cleaned.workMinutes, cleaned.workSites, cleaned.notWorkSites], [30, ['intranet.acme.co'], ['mail.google.com']]);
 });
+
+test('free time lasts through the night until 6 AM', () => {
+  const env = makeEnv({ settings: { freeAfter: '22:00', timeZone: 'America/Los_Angeles' } });
+  const status = { blocked: true, items: [{ kind: 'due' }] };
+  const at = (iso) => JSON.parse(JSON.stringify(env.run('withFreeTime_(' + JSON.stringify(status) + ', settings_(), new Date(' + JSON.stringify(iso) + '))')));
+  assert.strictEqual(at('2026-12-20T05:59:00Z').blocked, true, '9:59 PM blocks');
+  assert.strictEqual(at('2026-12-20T06:00:00Z').blocked, false, '10 PM is free');
+  assert.strictEqual(at('2026-12-20T08:30:00Z').blocked, false, '12:30 AM is still free');
+  assert.strictEqual(at('2026-12-20T13:59:00Z').blocked, false, '5:59 AM is still free');
+  assert.strictEqual(at('2026-12-20T14:00:00Z').blocked, true, 'blocking starts again at 6 AM');
+});

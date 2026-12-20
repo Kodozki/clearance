@@ -38,7 +38,7 @@ function render(state) {
     renderItems($('items'), items);
   } else if (status.freeAfter) {
     $('clear-title').textContent = 'Free time';
-    $('clear-lead').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at midnight.';
+    $('clear-lead').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at 6 AM.';
   } else if (!state.configured) {
     $('clear-title').textContent = 'Not blocked';
     $('clear-lead').textContent = 'Real blocking starts once the hub is set up in Settings.';
