@@ -33,6 +33,8 @@ const CONFIG = {
   announcementLookbackDays: 14,
   maxEmails: 15,
   maxTasks: 15,
+  // When the application total starts, also count this many days before today.
+  backfillDays: 7,
   schoolStaleMinutes: 30,
   canvasStaleMinutes: 120,
   maxCanvasItems: 25,
@@ -458,7 +460,7 @@ function midnight_(now, s) {
  */
 function tallyApplications_(props, applied, now, s) {
   const start = midnight_(now, s);
-  const t = readJson_(props, 'APPLIED_TOTAL') || { since: applied.day, before: 0, day: applied.day, dayStart: start, count: 0 };
+  const t = readJson_(props, 'APPLIED_TOTAL') || startTally_(applied, now, s);
   if (t.day !== applied.day) {
     let last = t.count || 0;
     try {
@@ -473,6 +475,33 @@ function tallyApplications_(props, applied, now, s) {
   }
   t.count = Math.max(t.count || 0, applied.count || 0);
   props.setProperty('APPLIED_TOTAL', JSON.stringify(t));
+  return t;
+}
+
+/**
+ * Starts the total with the past CONFIG.backfillDays days already counted,
+ * one day at a time with the same rules as the daily goal. If Gmail fails,
+ * it starts from today instead.
+ */
+function startTally_(applied, now, s) {
+  const start = midnight_(now, s);
+  const t = { since: applied.day, before: 0, day: applied.day, dayStart: start, count: 0 };
+  try {
+    let before = 0;
+    let end = start;
+    let since = applied.day;
+    for (let k = 1; k <= CONFIG.backfillDays; k++) {
+      const day = new Date(start - k * 24 * 3600 * 1000 + 12 * 3600 * 1000);
+      const dayStart = midnight_(day, s);
+      before += countBetween_(dayStart, end).count;
+      end = dayStart;
+      since = dayKey_(day, s);
+    }
+    t.before = before;
+    t.since = since;
+  } catch (err) {
+    // start from today
+  }
   return t;
 }
 

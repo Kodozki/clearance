@@ -131,10 +131,12 @@ function makeEnv(opts) {
             if (!/thanks for applying/.test(o.q)) mailQueries.push(o.q);
             const src = o && /thanks for applying/.test(o.q) ? applied : gmail;
             if (src === applied) queries.push(o.q);
+            // Past days (searches with a "before:") only see opts.appliedPast.
+            if (src === applied && / before:/.test(o.q)) return { messages: (opts.appliedPast || []).map((m) => ({ id: m.id, threadId: m.threadId })) };
             return { messages: src.map((m) => ({ id: m.id, threadId: m.threadId })) };
           },
           get: (user, id) => {
-            const m = gmail.concat(applied).find((x) => x.id === id);
+            const m = gmail.concat(applied, opts.appliedPast || []).find((x) => x.id === id);
             return { internalDate: String(now), payload: { headers: [{ name: 'Subject', value: m.subject }, { name: 'From', value: m.from }] } };
           },
         },
@@ -459,8 +461,8 @@ test('blocks until 3 applications are confirmed today, counting a repeated email
   ] });
   let s = JSON.parse(JSON.stringify(env.run('refresh()')));
   assert.strictEqual(s.blocked, true);
-  const today = env.run('dayKey_(new Date())');
-  assert.deepStrictEqual(s.applied, { count: 2, goal: 3, total: 2, since: today });
+  const today = env.run('dayKey_(new Date(Date.now() - 7 * 24 * 3600 * 1000))');
+  assert.deepStrictEqual(s.applied, { count: 2, goal: 3, total: 2, since: today }, 'nothing in the past week, so the total is today only');
   const q = s.items.find((i) => i.kind === 'quota');
   assert.strictEqual(q.title, 'Send 1 more application today');
   assert.strictEqual(q.detail, '2 of 3 done');
@@ -694,7 +696,7 @@ test('a hub that already has a key never gives it out', () => {
 
 test('the running total adds each finished day once, recounted in full, and survives a Gmail error', () => {
   const thanks = (id) => ({ id, threadId: id, from: 'jobs@' + id + '.example', subject: 'Thanks for applying to ' + id });
-  const env = makeEnv({ quota: true, gmail: [], props: { CANVAS_TOKEN: undefined }, applied: [thanks('a'), thanks('b'), thanks('c')] });
+  const env = makeEnv({ quota: true, gmail: [], props: { CANVAS_TOKEN: undefined }, applied: [thanks('a'), thanks('b'), thanks('c')], appliedPast: [thanks('x'), thanks('y'), thanks('z')] });
   const today = env.run('dayKey_(new Date())');
   const yStart = Date.now() - 30 * HOUR;
   // Yesterday the hub last saw 2, then a third came in before midnight.
@@ -730,4 +732,24 @@ test('application total text in the extension', async () => {
   assert.strictEqual(appliedText({ count: 0, goal: 0 }), null, 'no total when the goal is off');
   assert.deepStrictEqual(appliedText({ total: 27, since: '2026-12-01' }), { label: '27 applications', note: 'sent since Dec 1.' });
   assert.deepStrictEqual(appliedText({ total: 1, since: '2026-12-19' }), { label: '1 application', note: 'sent since Dec 19.' });
+});
+
+test('the total starts with the past week already counted, day by day', () => {
+  const past = [{ id: 'p1', threadId: 'p1', from: 'jobs@zeta.example', subject: 'Thanks for applying to Zeta' }];
+  const env = makeEnv({ quota: true, gmail: [], props: { CANVAS_TOKEN: undefined }, applied: [], appliedPast: past });
+  const s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  const weekAgo = env.run('dayKey_(new Date(Date.now() - 7 * 24 * 3600 * 1000))');
+  assert.strictEqual(s.applied.total, 7, 'one past application found on each of 7 days');
+  assert.strictEqual(s.applied.since, weekAgo);
+  const pastQueries = env.queries.filter((q) => / before:/.test(q));
+  assert.strictEqual(pastQueries.length, 7);
+  const bounds = pastQueries.map((q) => q.match(/after:(\d+) before:(\d+)/).slice(1).map(Number));
+  for (let i = 1; i < bounds.length; i++) assert.strictEqual(bounds[i][1], bounds[i - 1][0], 'days line up with no gaps');
+
+  // A Gmail error while counting the past starts the total from today.
+  const env2 = makeEnv({ quota: true, gmail: [], props: { CANVAS_TOKEN: undefined }, applied: [] });
+  const list = env2.ctx.Gmail.Users.Messages.list;
+  env2.ctx.Gmail.Users.Messages.list = (u, o) => { if (/ before:/.test(o.q)) throw new Error('quota hit'); return list(u, o); };
+  const s2 = JSON.parse(JSON.stringify(env2.run('refresh()')));
+  assert.deepStrictEqual({ total: s2.applied.total, since: s2.applied.since }, { total: 0, since: env2.run('dayKey_(new Date())') });
 });
