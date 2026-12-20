@@ -299,13 +299,30 @@ export function conversationList(body) {
   return root ? root.elements : null;
 }
 
-/** Conversations from the last week where the other person spoke last. */
+/**
+ * Ads sent as messages. LinkedIn files them in your inbox like real InMail,
+ * so they are found by the ad fields they carry (campaign, advertiser label).
+ * Real recruiter InMail has none of these and still counts.
+ */
+export function isSponsored(c) {
+  if ((c.categories || []).includes('SPONSORED')) return true;
+  let text = '';
+  try {
+    text = JSON.stringify(c);
+  } catch (err) {
+    return false;
+  }
+  return /"sponsored(Account|Campaign|Creative)Urn"\s*:\s*"urn:li:sponsored/.test(text) ||
+    /"advertiserLabel"\s*:\s*"Sponsored"/.test(text);
+}
+
+/** Conversations from the last week where the other person spoke last. Ads never count. */
 export function linkedinItems(meUrn, conversations, now = new Date(), days = LINKEDIN_REPLY_DAYS) {
   const since = now.getTime() - days * 86400000;
   return (conversations || [])
     .filter((c) => {
       const cats = c.categories || [];
-      if (!cats.includes('INBOX') || cats.some((x) => SKIP_CATEGORIES.includes(x))) return false;
+      if (!cats.includes('INBOX') || cats.some((x) => SKIP_CATEGORIES.includes(x)) || isSponsored(c)) return false;
       if (!(c.lastActivityAt >= since)) return false;
       const last = c.messages && c.messages.elements && c.messages.elements[0];
       const sender = last && last.sender && last.sender.hostIdentityUrn;

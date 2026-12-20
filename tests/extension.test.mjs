@@ -360,11 +360,19 @@ test('LinkedIn: only recent inbox conversations where they spoke last', async ()
     conv('Old', them('Old'), 9),
     conv('Ad', them('Ad'), 1, ['INBOX', 'SPONSORED']),
     conv('Gone', them('Gone'), 1, ['ARCHIVE']),
+    // A real ad, shaped like the one LinkedIn sent: plain inbox InMail with ad fields inside.
+    Object.assign(conv('Promo', them('Promo'), 1, ['INBOX', 'PRIMARY_INBOX', 'INMAIL']), {
+      messages: { elements: [{ sender: { hostIdentityUrn: them('Promo') }, renderContent: [{ sponsoredMessage: {
+        advertiserLabel: 'Sponsored', sponsoredCampaignUrn: 'urn:li:sponsoredCampaign:1', sponsoredAccountUrn: 'urn:li:sponsoredAccount:2',
+      } }] }] },
+    }),
+    // A recruiter's InMail is real and still counts.
+    conv('Recruiter', them('Recruiter'), 2, ['INBOX', 'PRIMARY_INBOX', 'INMAIL']),
   ] } } });
   const items = linkedinItems(me, list, now);
-  assert.deepStrictEqual(items.map((i) => i.from), ['Alex Test', 'Dana Test'], 'oldest waiting first');
-  assert.strictEqual(items[1].title, 'Dana Test is waiting for your reply');
-  assert.strictEqual(items[1].url, 'https://www.linkedin.com/messaging/thread/Dana/');
+  assert.deepStrictEqual(items.map((i) => i.from), ['Alex Test', 'Recruiter Test', 'Dana Test'], 'oldest waiting first, ads skipped');
+  assert.strictEqual(items[2].title, 'Dana Test is waiting for your reply');
+  assert.strictEqual(items[2].url, 'https://www.linkedin.com/messaging/thread/Dana/');
   assert.strictEqual(conversationList({ data: { nope: 1 } }), null);
 });
 
