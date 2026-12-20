@@ -366,13 +366,21 @@ test('LinkedIn: only recent inbox conversations where they spoke last', async ()
         advertiserLabel: 'Sponsored', sponsoredCampaignUrn: 'urn:li:sponsoredCampaign:1', sponsoredAccountUrn: 'urn:li:sponsoredAccount:2',
       } }] }] },
     }),
+    // You reacted to their last message, which counts as answering.
+    Object.assign(conv('Liked', them('Liked'), 1), {
+      messages: { elements: [{ sender: { hostIdentityUrn: them('Liked') }, reactionSummaries: [{ emoji: '❤️', count: 1, viewerReacted: true }] }] },
+    }),
+    // Only they reacted, so you still owe a reply.
+    Object.assign(conv('TheyLiked', them('TheyLiked'), 3), {
+      messages: { elements: [{ sender: { hostIdentityUrn: them('TheyLiked') }, reactionSummaries: [{ emoji: '👍', count: 1, viewerReacted: false }] }] },
+    }),
     // A recruiter's InMail is real and still counts.
     conv('Recruiter', them('Recruiter'), 2, ['INBOX', 'PRIMARY_INBOX', 'INMAIL']),
   ] } } });
   const items = linkedinItems(me, list, now);
-  assert.deepStrictEqual(items.map((i) => i.from), ['Alex Test', 'Recruiter Test', 'Dana Test'], 'oldest waiting first, ads skipped');
-  assert.strictEqual(items[2].title, 'Dana Test is waiting for your reply');
-  assert.strictEqual(items[2].url, 'https://www.linkedin.com/messaging/thread/Dana/');
+  assert.deepStrictEqual(items.map((i) => i.from), ['Alex Test', 'TheyLiked Test', 'Recruiter Test', 'Dana Test'], 'oldest waiting first; ads and ones you reacted to skipped');
+  assert.strictEqual(items[3].title, 'Dana Test is waiting for your reply');
+  assert.strictEqual(items[3].url, 'https://www.linkedin.com/messaging/thread/Dana/');
   assert.strictEqual(conversationList({ data: { nope: 1 } }), null);
 });
 

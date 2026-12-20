@@ -12,7 +12,7 @@ You choose which of these to turn on in the extension's settings.
 - **Google Tasks:** a task due today or earlier that isn't checked off, from any of your lists. These are the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks with no date never block.
 - **Email:** an unread email from the last 3 days from one domain, like your school (`yourschool.edu`) or your company (`yourcompany.com`). Promotions, social tabs, noreply addresses and any senders you list are skipped.
 - **Applications:** fewer than your daily goal of job or internship applications. Each "thanks for applying" email since midnight counts as one; rejections don't.
-- **LinkedIn:** a conversation from the last 7 days where the other person sent the last message. Reply, or archive it if it needs no answer.
+- **LinkedIn:** a conversation from the last 7 days where the other person sent the last message. Reply, react to their message, or archive it if it needs no answer. Sponsored messages never count.
 
 If nothing you turned on needs attention, the sites are open.
 

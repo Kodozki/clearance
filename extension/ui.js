@@ -110,7 +110,7 @@ function actionFor(item) {
   if (item.kind === 'due') return 'Submit it or mark it done in Canvas';
   if (item.kind === 'announcement') return 'Open it in Canvas';
   if (item.kind === 'quota') return 'Counted from "thanks for applying" emails';
-  if (item.kind === 'linkedin') return 'Reply (or archive it) on LinkedIn';
+  if (item.kind === 'linkedin') return 'Reply, react or archive it on LinkedIn';
   if (item.kind === 'task') return 'Check it off in Google Tasks';
   return 'Read it in Gmail';
 }

@@ -316,7 +316,15 @@ export function isSponsored(c) {
     /"advertiserLabel"\s*:\s*"Sponsored"/.test(text);
 }
 
-/** Conversations from the last week where the other person spoke last. Ads never count. */
+/** True when you reacted to the message, which ends the conversation like a reply. */
+export function youReacted(message) {
+  return ((message && message.reactionSummaries) || []).some((r) => r && r.viewerReacted === true);
+}
+
+/**
+ * Conversations from the last week where the other person spoke last and you
+ * have not reacted to their message. Ads never count.
+ */
 export function linkedinItems(meUrn, conversations, now = new Date(), days = LINKEDIN_REPLY_DAYS) {
   const since = now.getTime() - days * 86400000;
   return (conversations || [])
@@ -326,7 +334,7 @@ export function linkedinItems(meUrn, conversations, now = new Date(), days = LIN
       if (!(c.lastActivityAt >= since)) return false;
       const last = c.messages && c.messages.elements && c.messages.elements[0];
       const sender = last && last.sender && last.sender.hostIdentityUrn;
-      return !!sender && sender !== meUrn;
+      return !!sender && sender !== meUrn && !youReacted(last);
     })
     .map((c) => {
       const others = (c.conversationParticipants || [])
