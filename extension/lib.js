@@ -129,6 +129,9 @@ export function hubRequestUrl(hubUrl, apiKey, refresh) {
   return url.toString();
 }
 
+// A clean copy of the hub that anyone can copy into their own Google account.
+export const HUB_TEMPLATE_URL = 'https://script.google.com/home/projects/1vOgfU6xbN9faIVsYYN3GObdhghNIJMsii05JB7voyj1zpv2x7ij1ZQi8';
+
 export function isValidHubUrl(value) {
   return /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(String(value || '').trim());
 }

@@ -41,12 +41,49 @@
     .suggestions .tag { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--amber); }
     .suggestions li.none { color: var(--muted); padding: 10px 2px; }
     .hidden { display: none !important; }
+    .steps { margin: 16px 0 0; padding-left: 22px; }
+    .steps li { margin: 0 0 14px; padding-left: 4px; }
+    .steps li::marker { font-family: var(--mono); color: var(--accent-hot); }
+    .steps strong { display: block; margin-bottom: 6px; }
+    .steps button { margin: 2px 0 6px; }
+    .steps b { color: var(--ink); font-weight: 600; }
+    #connectResult { font-size: 13px; margin: 8px 0 0; }
   </style>
 </head>
 <body>
   <main>
     <h1>Clearance settings</h1>
     <p>Your blocked sites stay closed until everything you turn on below is handled. Leave a box empty to skip that check.</p>
+
+    <h2>Your hub</h2>
+    <p class="hint" style="margin-top:12px">The hub is a small free script in your own Google account. It checks your Gmail and Google Tasks and keeps the list. Setting it up takes about 3 minutes.</p>
+    <ol class="steps" id="hubSteps">
+      <li>
+        <strong>Copy the hub to your Google account.</strong>
+        <button id="openTemplate">Open the hub template</button>
+        <span class="hint">On the page that opens, click <b>Make a copy</b> (the icon with two pages, top right). Your copy opens in a new tab.</span>
+      </li>
+      <li>
+        <strong>Turn it on.</strong>
+        <span class="hint">In your copy, click <b>Deploy</b>, then <b>New deployment</b>, then <b>Deploy</b>. Click <b>Authorize access</b>. Google warns that it hasn't checked the app, because you made it: click <b>Advanced</b> if you see it, then <b>Go to Copy of Clearance hub (unsafe)</b>. Tick <b>Select all</b> and click <b>Continue</b>. When it says the deployment is ready, click <b>Copy</b> under Web app URL.</span>
+      </li>
+      <li>
+        <strong>Connect.</strong>
+        <span class="hint">Paste the URL below and click Connect.</span>
+      </li>
+    </ol>
+    <p class="ok hidden" id="hubConnected">Connected to your hub.</p>
+    <label for="hubUrl">Hub web app URL</label>
+    <div class="addrow">
+      <input type="text" id="hubUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
+      <button id="connect">Connect</button>
+    </div>
+    <p class="hidden" id="connectResult"></p>
+    <div id="keyRow" class="hidden">
+      <label for="apiKey">API key</label>
+      <input type="password" id="apiKey" autocomplete="off" spellcheck="false">
+      <p class="hint" id="keyHint">You need this for the iPhone Shortcut. Click the box and press Cmd+A, then Cmd+C to copy it.</p>
+    </div>
 
     <h2>Blocked sites</h2>
     <ul class="sites" id="sites"></ul>
@@ -63,13 +100,6 @@
       <ul class="suggestions hidden" id="suggestions"></ul>
       <button class="primary hidden" id="addChecked">Add checked sites</button>
     </div>
-
-    <h2>Your hub</h2>
-    <p class="hint" style="margin-top:12px">Both come from the hub script you set up. See the setup guide.</p>
-    <label for="hubUrl">Hub web app URL</label>
-    <input type="text" id="hubUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
-    <label for="apiKey">API key</label>
-    <input type="password" id="apiKey" autocomplete="off" spellcheck="false">
 
     <h2>To-do list</h2>
     <label class="check"><input type="checkbox" id="tasks"> Block until today's Google Tasks are done</label>

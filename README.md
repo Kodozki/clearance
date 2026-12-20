@@ -39,37 +39,39 @@ You can also pick a **free time**, like 10 PM. From then until midnight nothing 
 
 Your data stays in your own Google account. The scripts use the read-only Gmail scope and only read subject lines and senders. Every request to the hub needs your API key, so the web app link by itself shows nothing.
 
-## Setup (about 15 minutes)
+## Setup (about 5 minutes)
 
-Download `clearance.zip` from the [latest release](https://github.com/Kodozki/clearance/releases/latest) and unzip it. Everything below refers to files in that folder.
+Download `clearance-extension.zip` from the [latest release](https://github.com/Kodozki/clearance/releases/latest) and unzip it.
 
-### 1. Hub (your Google account)
-
-Use the Google account whose Gmail gets your application confirmations, and your school mail if it's forwarded there.
-
-1. Go to [script.new](https://script.new) to make a new Apps Script project. Name it `Clearance hub`.
-2. Open **Project Settings** (the gear) and tick **Show "appsscript.json" manifest file in editor**.
-3. Back in the **Editor**, replace everything in `Code.gs` with `backend/hub/Code.gs`, and everything in `appsscript.json` with `backend/hub/appsscript.json`. Save.
-4. Pick `setup` from the function menu and click **Run**. Google warns that it hasn't verified the app. It's your own script, so click **Advanced > Go to Clearance hub**, then allow it.
-5. Click **Deploy > New deployment**, choose **Web app**, set **Execute as: Me** and **Who has access: Anyone**, and click **Deploy**. Copy the web app URL, which ends in `/exec`.
-6. Your API key is in **Project Settings > Script properties**, next to `API_KEY`.
-
-### 2. Chrome extension
+### 1. Chrome extension
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
-2. Click **Load unpacked** and choose the `extension` folder.
-3. On the settings page that opens, paste the hub URL and API key. Fill in what you want checked:
+2. Click **Load unpacked** and choose the unzipped folder.
+
+The settings page opens on its own. Everything else happens there.
+
+### 2. Hub (your Google account)
+
+The settings page walks you through this in three steps. Use the Google account whose Gmail and Google Tasks you want checked.
+
+1. Click **Open the hub template**, then **Make a copy** (the icon with two pages, top right).
+2. In your copy, click **Deploy > New deployment > Deploy**, then **Authorize access**. Google warns that it hasn't checked the app, because you made it: click **Advanced** if you see it, then **Go to Copy of Clearance hub (unsafe)**, tick **Select all** and click **Continue**. Copy the **Web app URL**.
+3. Paste the URL into Clearance settings and click **Connect**. The hub makes its own API key and starts checking every 10 minutes. The key shows up in settings once you're connected, for the iPhone Shortcut.
+
+### 3. Pick what to check
+
+Fill in what you want checked, then click **Save and test**:
    - **Block until today's Google Tasks are done:** tick it to turn it on.
    - **Email ending to keep up with:** like `yourschool.edu` or `yourcompany.com`.
    - **Canvas address** (students): what you see in the address bar on Canvas, like `canvas.yourschool.edu`.
    - **Senders to ignore:** mass mail that shouldn't block.
    - **Applications to send each day:** 0 turns this off.
    - **Block until LinkedIn messages are answered:** tick it to turn it on.
-4. Click **Save and test**. If you entered a Canvas address, Chrome asks to let Clearance read it. Click **Allow**.
+If you entered a Canvas address, Chrome asks to let Clearance read it. Click **Allow**.
 
 Stay signed in to Canvas and LinkedIn in Chrome so the extension can read them.
 
-### 3. iPhone (optional)
+### 4. iPhone (optional)
 
 1. Open `phone/Clearance Check.shortcut` and add it, pasting your hub URL and API key. Then add `phone/Clearance Sync.shortcut`.
 2. In **Settings > Focus**, set up **Work** to silence your social apps and hide the Home Screen page they're on.
@@ -80,13 +82,13 @@ Stay signed in to Canvas and LinkedIn in Chrome so the extension can read them.
 
 While you're blocked your social apps are hidden, and opening one anyway sends you back with what's left. Once you're clear they come back. Details are in [docs/iphone-shortcut.md](docs/iphone-shortcut.md).
 
-### 4. Separate school or work inbox (optional)
+### 5. Separate school or work inbox (optional)
 
 Only if your school or work email is its own Google account and isn't forwarded to the hub's account. Some companies don't allow Apps Script in work accounts, and Outlook accounts can't use this.
 
 1. Signed in to the school account, go to [script.new](https://script.new). Name the project `Clearance school`.
-2. Show the manifest as before, then paste in `backend/school/Code.gs` and `backend/school/appsscript.json`.
-3. In **Project Settings > Script properties**, add `HUB_URL` (the `/exec` link) and `API_KEY`.
+2. In **Project Settings** (the gear), tick **Show "appsscript.json" manifest file in editor**. Then in the editor paste in `backend/school/Code.gs` and `backend/school/appsscript.json` from `clearance.zip`.
+3. In **Project Settings > Script properties**, add `HUB_URL` (the `/exec` link) and `API_KEY` (shown in Clearance settings).
 4. Run `setup` and allow it. The log should say `Hub said: {"ok":true,...}`.
 
 It uses the email ending and ignored senders from the extension's settings.

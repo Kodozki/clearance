@@ -1,5 +1,5 @@
 import {
-  isValidHubUrl, canvasOrigin, cleanSettings, cleanSites, siteFromInput, siteOrigins, rankHistory, MAX_SITES,
+  isValidHubUrl, canvasOrigin, cleanSettings, HUB_TEMPLATE_URL, cleanSites, siteFromInput, siteOrigins, rankHistory, MAX_SITES,
 } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites']).then(({ hubU
   renderSites();
   $('hubUrl').value = hubUrl || '';
   $('apiKey').value = apiKey || '';
+  showHub(!!(hubUrl && apiKey));
   $('canvasUrl').value = s.canvasUrl.replace(/^https:\/\//, '');
   $('schoolDomain').value = s.schoolDomain;
   $('ignoreSenders').value = s.ignoreSenders.join(', ');
@@ -17,6 +18,54 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites']).then(({ hubU
   $('linkedin').checked = s.linkedin;
   $('tasks').checked = s.tasks;
   $('freeAfter').value = s.freeAfter;
+});
+
+/* ---------- connecting the hub ---------- */
+
+/** Connected: hide the steps and show the key for the iPhone. */
+function showHub(connected) {
+  $('hubSteps').classList.toggle('hidden', connected);
+  $('hubConnected').classList.toggle('hidden', !connected);
+  $('keyRow').classList.toggle('hidden', !connected && !$('apiKey').value);
+}
+
+function connectMessage(text, ok) {
+  $('connectResult').textContent = text;
+  $('connectResult').className = ok ? 'ok' : 'error';
+}
+
+$('openTemplate').addEventListener('click', () => {
+  chrome.tabs.create({ url: HUB_TEMPLATE_URL });
+});
+
+$('connect').addEventListener('click', async () => {
+  const hubUrl = $('hubUrl').value.trim();
+  if (!isValidHubUrl(hubUrl)) {
+    return connectMessage('That is not the right link. It starts with https://script.google.com/macros/s/ and ends in /exec.', false);
+  }
+  $('connect').disabled = true;
+  connectMessage('Connecting…', true);
+  let reply;
+  try {
+    const res = await fetch(hubUrl + '?pair=1', { cache: 'no-store', redirect: 'follow' });
+    reply = await res.json();
+  } catch (err) {
+    reply = null;
+  }
+  $('connect').disabled = false;
+  if (!reply) {
+    return connectMessage('Could not reach the hub. Check that you picked Web app when deploying, and that you copied the Web app URL.', false);
+  }
+  if (reply.error === 'already_set_up') {
+    $('keyRow').classList.remove('hidden');
+    $('keyHint').textContent = 'This hub was set up before, so paste its API key here: in the hub, open Project Settings, then Script properties, and copy API_KEY. Then click Save and test at the bottom.';
+    return connectMessage('This hub already has a key.', false);
+  }
+  if (!reply.ok || !reply.key) return connectMessage('The hub did not answer as expected. Try deploying it again.', false);
+  $('apiKey').value = reply.key;
+  await chrome.storage.local.set({ hubUrl, apiKey: reply.key });
+  showHub(true);
+  connectMessage('Connected. Pick what to check below, then click Save and test.', true);
 });
 
 /* ---------- blocked sites ---------- */
@@ -160,7 +209,7 @@ $('save').addEventListener('click', async () => {
   const domain = $('schoolDomain').value.trim().replace(/^@/, '').toLowerCase();
   const daily = Number($('dailyApplications').value || 0);
   if (!isValidHubUrl(hubUrl)) return show('The hub URL should be a script.google.com link ending in /exec.', false);
-  if (!apiKey) return show('Paste the API key too.', false);
+  if (!apiKey) return show('Connect your hub first, at the top of this page.', false);
   if (canvasUrl === null) return show('That Canvas address does not look right. Try something like canvas.yourschool.edu.', false);
   if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) return show('The email ending should look like yourschool.edu or yourcompany.com.', false);
   if (!Number.isInteger(daily) || daily < 0 || daily > 20) return show('Applications per day should be a whole number from 0 to 20.', false);

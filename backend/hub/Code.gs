@@ -16,7 +16,8 @@
  * page, which saves them here. Nothing in this file needs editing.
  *
  * Script properties (Project Settings > Script properties):
- *   API_KEY       made by setup(); the extension, Shortcut and school
+ *   API_KEY       made the first time the extension connects (or by
+ *                 setup()); the extension, Shortcut and school
  *                 script send it so nobody else can read your status
  *   CANVAS_TOKEN  optional. Only for schools that allow Canvas tokens.
  *                 If set, the hub checks Canvas itself.
@@ -78,13 +79,38 @@ function setup() {
   if (!props.getProperty('API_KEY')) {
     props.setProperty('API_KEY', Utilities.getUuid().replace(/-/g, ''));
   }
+  startTimer_();
+  const status = refresh();
+  Logger.log('API_KEY (copy this into the extension and Shortcut): ' + props.getProperty('API_KEY'));
+  Logger.log('First check: ' + JSON.stringify(status, null, 2));
+}
+
+/** Replaces any old 10 minute timer with a new one. */
+function startTimer_() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'refresh') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('refresh').timeBased().everyMinutes(CONFIG.refreshEveryMinutes).create();
-  const status = refresh();
-  Logger.log('API_KEY (copy this into the extension and Shortcut): ' + props.getProperty('API_KEY'));
-  Logger.log('First check: ' + JSON.stringify(status, null, 2));
+}
+
+/**
+ * GET ?pair=1 on a brand-new hub. Makes the API key and the timer and hands
+ * the key back once, so the extension can finish setup from the web app URL
+ * alone, with no editor steps. Once a key exists this only says so, and the
+ * key has to be pasted by hand.
+ */
+function pair_(props) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { error: 'busy' };
+  try {
+    if (props.getProperty('API_KEY')) return { error: 'already_set_up' };
+    const key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('API_KEY', key);
+    startTimer_();
+    return { ok: true, key: key };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ---------- settings ---------- */
@@ -153,10 +179,12 @@ function emailQuery_(s) {
  * GET ?key=...&format=text -> one line for the iPhone Shortcut,
  *                            starting with "Blocked:" or "Clear:"
  * GET ?key=...&settings=1  -> your settings, for the school script
+ * GET ?pair=1              -> on a new hub only: makes and returns the API key
  */
 function doGet(e) {
   const p = (e && e.parameter) || {};
   const props = PropertiesService.getScriptProperties();
+  if (p.pair === '1') return json_(pair_(props));
   if (!authorized_(p.key, props)) return json_({ error: 'unauthorized' });
   if (p.settings === '1') return json_({ settings: settings_(props) });
 

@@ -53,6 +53,7 @@ function makeEnv(opts) {
     { id: 'm2', threadId: 't1', subject: 'Re: Office hours moved', from: 'lai@ucsd.edu' },
   ];
 
+  const triggers = [];
   const applied = opts.applied || [];
   const queries = [];
   const mailQueries = [];
@@ -89,9 +90,9 @@ function makeEnv(opts) {
       }),
     },
     ScriptApp: {
-      getProjectTriggers: () => [],
-      deleteTrigger: () => {},
-      newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => {} }) }) }),
+      getProjectTriggers: () => triggers.slice(),
+      deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
+      newTrigger: (fn) => ({ timeBased: () => ({ everyMinutes: (m) => ({ create: () => triggers.push({ getHandlerFunction: () => fn, minutes: m }) }) }) }),
     },
     ContentService: {
       MimeType: { JSON: 'json', TEXT: 'text' },
@@ -146,7 +147,7 @@ function makeEnv(opts) {
   const run = (code) => vm.runInContext(code, ctx);
   // LinkedIn starts out answered unless a test asks otherwise.
   if (!opts.noLinkedin && !('LINKEDIN_REPORT' in store)) store.LINKEDIN_REPORT = JSON.stringify({ items: [], reportedAt: new Date().toISOString() });
-  return { ctx, store, fetches, run, now, queries, mailQueries };
+  return { ctx, store, fetches, run, now, queries, mailQueries, triggers };
 }
 
 test('refresh blocks on outstanding Canvas work, unread announcements and UCSD mail', () => {
@@ -665,4 +666,27 @@ test('Tasks off means no Tasks calls, and a Tasks error keeps the last list', ()
   const s2 = JSON.parse(JSON.stringify(env.run('refresh()')));
   assert.deepStrictEqual(s2.items.map((i) => i.title), ['Old task'], 'an outage does not unblock');
   assert.ok(s2.errors.some((e) => /^tasks: Tasks API down/.test(e)));
+});
+
+test('a new hub hands out its key once when the extension connects, then never again', () => {
+  const env = makeEnv({ props: { API_KEY: undefined } });
+  delete env.store.API_KEY;
+  const first = JSON.parse(env.run('doGet({ parameter: { pair: "1" } })').text);
+  assert.strictEqual(first.ok, true);
+  assert.match(first.key, /^[0-9a-f]{24,}$/i);
+  assert.strictEqual(env.store.API_KEY, first.key);
+  assert.deepStrictEqual(env.triggers.map((t) => [t.getHandlerFunction(), t.minutes]), [['refresh', 10]], 'the 10 minute timer is on');
+
+  const again = JSON.parse(env.run('doGet({ parameter: { pair: "1" } })').text);
+  assert.deepStrictEqual(again, { error: 'already_set_up' }, 'nobody else can get the key later');
+  assert.strictEqual(env.store.API_KEY, first.key);
+  assert.strictEqual(env.triggers.length, 1);
+
+  const s = JSON.parse(env.run('doGet({ parameter: { key: ' + JSON.stringify(first.key) + ' } })').text);
+  assert.strictEqual(typeof s.blocked, 'boolean', 'the new key works');
+});
+
+test('a hub that already has a key never gives it out', () => {
+  const env = makeEnv();
+  assert.deepStrictEqual(JSON.parse(env.run('doGet({ parameter: { pair: "1" } })').text), { error: 'already_set_up' });
 });
