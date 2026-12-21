@@ -629,3 +629,24 @@ test('work time in the background counts work sites and reports the total', asyn
   await reportProjects(store.hubUrl, 'secret', cleanSettings(store.settings), now);
   assert.strictEqual(posts[0].work, 60);
 });
+
+test('tabs that skip the network (like X loading from its offline copy) are still sent to the blocked page', async () => {
+  const store = { configured: true, status: { blocked: true, items: [{ kind: 'quota' }] } };
+  globalThis.chrome = fakeChrome(store);
+  const updates = [];
+  chrome.tabs = { update: async (id, o) => updates.push([id, o.url]) };
+  const { checkTab, shouldBlockTab } = await import('../extension/background.js?tabs' + Date.now());
+  await checkTab(7, 'https://x.com/home');
+  assert.deepStrictEqual(updates, [[7, 'chrome-extension://abc/blocked.html#https://x.com/home']]);
+  assert.strictEqual(await shouldBlockTab('https://mobile.twitter.com/x'), true, 'subdomains count');
+  assert.strictEqual(await shouldBlockTab('https://notx.com/'), false);
+  assert.strictEqual(await shouldBlockTab('https://docs.google.com/'), false);
+  assert.strictEqual(await shouldBlockTab('chrome-extension://abc/blocked.html#https://x.com/'), false, 'the blocked page itself is left alone');
+  store.sites = ['reddit.com'];
+  assert.strictEqual(await shouldBlockTab('https://x.com/home'), false, 'follows your own site list');
+  assert.strictEqual(await shouldBlockTab('https://old.reddit.com/r/nba'), true);
+  store.status = { blocked: false, items: [] };
+  assert.strictEqual(await shouldBlockTab('https://old.reddit.com/r/nba'), false, 'clear means nothing is redirected');
+  store.testUntil = Date.now() + 60000;
+  assert.strictEqual(await shouldBlockTab('https://old.reddit.com/r/nba'), true, 'the 1 minute test blocks too');
+});

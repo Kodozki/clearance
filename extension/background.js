@@ -7,7 +7,7 @@
 import {
   RULE_ID, blockRule, hubRequestUrl, canvasItems, canvasPaths, COUNT_ANNOUNCEMENTS,
   LINKEDIN_BASE, profileUrn, linkedinConversationsPath, conversationList, linkedinItems,
-  cleanSettings, LEGACY_SETTINGS, cleanSites,
+  cleanSettings, LEGACY_SETTINGS, cleanSites, hostMatches,
   parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday, isWorkUrl, addWorkMinute,
 } from './lib.js';
 
@@ -273,6 +273,32 @@ export async function poll(refresh = false) {
   return chrome.storage.local.get(null);
 }
 
+/**
+ * True if the address is on a blocked site while the block is on. The
+ * redirect rule misses sites like X that load pages from their own offline
+ * copy (a service worker) without asking the network, so every tab that
+ * lands on a blocked site is checked here too.
+ */
+export async function shouldBlockTab(url, now = Date.now()) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch (err) {
+    return false;
+  }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const { status, testUntil, sites, configured } = await chrome.storage.local.get(['status', 'testUntil', 'sites', 'configured']);
+  const testing = !!testUntil && testUntil > now;
+  const on = testing || (configured !== false && !!(status && status.blocked));
+  return on && hostMatches(u.hostname, cleanSites(sites));
+}
+
+export async function checkTab(tabId, url) {
+  if (await shouldBlockTab(url)) {
+    await chrome.tabs.update(tabId, { url: chrome.runtime.getURL('blocked.html') + '#' + url });
+  }
+}
+
 /** Puts the current block on the new site list right after you edit it. */
 export async function reapply() {
   const { status } = await chrome.storage.local.get(['status']);
@@ -316,6 +342,9 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
       return true;
     }
     return false;
+  });
+  chrome.tabs.onUpdated.addListener((tabId, info) => {
+    if (info.url) checkTab(tabId, info.url).catch(() => {});
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes.hubUrl || changes.apiKey || changes.settings)) poll(true);
