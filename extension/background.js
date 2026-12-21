@@ -293,6 +293,17 @@ export async function shouldBlockTab(url, now = Date.now()) {
   return on && hostMatches(u.hostname, cleanSites(sites));
 }
 
+/**
+ * The address to check for a tab update, or null. Chrome only sends info.url
+ * when the address changes, so reloading a tab that is already on X has none.
+ * Then the tab's own address is used once the page finishes loading. Not
+ * earlier, because while loading it can still be the page being left.
+ */
+export function updatedAddress(info, tab) {
+  if (info.url) return info.url;
+  return info.status === 'complete' && tab && tab.url ? tab.url : null;
+}
+
 export async function checkTab(tabId, url) {
   if (await shouldBlockTab(url)) {
     await chrome.tabs.update(tabId, { url: chrome.runtime.getURL('blocked.html') + '#' + url });
@@ -343,8 +354,9 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
     }
     return false;
   });
-  chrome.tabs.onUpdated.addListener((tabId, info) => {
-    if (info.url) checkTab(tabId, info.url).catch(() => {});
+  chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+    const url = updatedAddress(info, tab);
+    if (url) checkTab(tabId, url).catch(() => {});
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes.hubUrl || changes.apiKey || changes.settings)) poll(true);

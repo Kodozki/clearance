@@ -650,3 +650,14 @@ test('tabs that skip the network (like X loading from its offline copy) are stil
   store.testUntil = Date.now() + 60000;
   assert.strictEqual(await shouldBlockTab('https://old.reddit.com/r/nba'), true, 'the 1 minute test blocks too');
 });
+
+test('reloading a tab already on a blocked site is checked, but leaving one is not', async () => {
+  globalThis.chrome = fakeChrome({});
+  const { updatedAddress } = await import('../extension/background.js?reload' + Date.now());
+  const x = { url: 'https://x.com/home' };
+  assert.strictEqual(updatedAddress({ url: 'https://x.com/explore', status: 'loading' }, x), 'https://x.com/explore');
+  assert.strictEqual(updatedAddress({ status: 'complete' }, x), 'https://x.com/home', 'a reload sends no address of its own');
+  assert.strictEqual(updatedAddress({ status: 'loading' }, x), null, 'could still be the page being left');
+  assert.strictEqual(updatedAddress({ title: 'X' }, x), null);
+  assert.strictEqual(updatedAddress({ status: 'complete' }, {}), null, 'a site Clearance cannot see');
+});
