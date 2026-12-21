@@ -176,6 +176,11 @@
     <label class="check"><input type="checkbox" id="linkedin"> Block until LinkedIn messages are answered</label>
     <p class="hint">Uses your LinkedIn login in Chrome. Counts conversations from the last week where the other person wrote last. Reply, react to their message, or archive it to clear one. Sponsored messages never count.</p>
 
+    <h2>Break</h2>
+    <label for="breakMinutes">Minutes for your daily break</label>
+    <input type="number" id="breakMinutes" min="0" max="120" step="1">
+    <p class="hint">Once a day, the break button in the popup or on the blocked page opens your sites for this long. Then they close again, even mid-video. 0 turns breaks off.</p>
+
     <h2>Free time</h2>
     <label for="freeAfter">Stop blocking after</label>
     <input type="time" id="freeAfter">

@@ -1,11 +1,11 @@
 import {
   isValidHubUrl, canvasOrigin, cleanSettings, HUB_TEMPLATE_URL, cleanSites, siteFromInput, siteOrigins, rankHistory, MAX_SITES,
-  parseProject, projectOrigins, MAX_PROJECTS, suggestProjects, cleanHosts,
+  parseProject, projectOrigins, MAX_PROJECTS, suggestProjects, cleanHosts, cleanBreakMinutes,
 } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
 
-chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken', 'projectProgress']).then(({ hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken, projectProgress }) => {
+chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken', 'projectProgress', 'breakMinutes']).then(({ hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken, projectProgress, breakMinutes }) => {
   const s = cleanSettings(settings);
   sites = cleanSites(saved);
   renderSites();
@@ -19,6 +19,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('linkedin').checked = s.linkedin;
   $('tasks').checked = s.tasks;
   $('freeAfter').value = s.freeAfter;
+  $('breakMinutes').value = String(cleanBreakMinutes(breakMinutes));
   $('githubUser').value = s.githubUser;
   $('figmaToken').value = figmaToken || '';
   $('githubToken').value = githubToken || '';
@@ -375,6 +376,8 @@ $('save').addEventListener('click', async () => {
   }
   const workMinutes = Number($('workMinutes').value || 0);
   if (!Number.isInteger(workMinutes) || workMinutes < 0 || workMinutes > 720) return show('Minutes of work should be a whole number from 0 to 720.', false);
+  const breakMinutes = Number($('breakMinutes').value || 0);
+  if (breakMinutes !== 0 && !(Number.isInteger(breakMinutes) && breakMinutes >= 5 && breakMinutes <= 120)) return show('Your break should be from 5 to 120 minutes, or 0 to turn it off.', false);
   const githubUser = $('githubUser').value.trim().replace(/^@/, '');
   const figmaToken = $('figmaToken').value.trim();
   const edits = projects.filter((p) => p.goal === 'edit').map((p) => parseProject(p.url));
@@ -410,13 +413,13 @@ $('save').addEventListener('click', async () => {
   });
   $('save').disabled = true;
   show('Testing…', true);
-  await chrome.storage.local.set({ hubUrl, apiKey, settings, figmaToken, githubToken: $('githubToken').value.trim() });
+  await chrome.storage.local.set({ hubUrl, apiKey, settings, breakMinutes, figmaToken, githubToken: $('githubToken').value.trim() });
   const state = await chrome.runtime.sendMessage({ type: 'refresh' });
   $('save').disabled = false;
   if (state.lastError) return show('Saved, but the test failed: ' + state.lastError, false);
   const problems = [state.settingsError, state.canvasError, state.linkedinError, state.projectsError].filter(Boolean);
   if (problems.length) return show('Saved, but: ' + problems.join(' '), false);
   const s = state.status;
-  if (s.freeAfter) return show('Working. It is free time now, so nothing is blocked until midnight.', true);
+  if (s.freeAfter) return show('Working. It is free time now, so nothing is blocked until 6 AM.', true);
   show(s.blocked ? 'Working. ' + s.items.length + ' item(s) need attention, so your blocked sites are closed.' : 'Working. You are clear right now.', true);
 });

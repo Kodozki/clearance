@@ -1,5 +1,5 @@
-import { clockLabel } from './lib.js';
-import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, openOptions, startTestBlock, isTesting } from './ui.js';
+import { clockLabel, breakInfo } from './lib.js';
+import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, openOptions, startTestBlock, isTesting, startBreak, endBreak, timeLabel } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,6 +25,17 @@ function render(state) {
   }
   renderStreak($('streak'), state.configured ? (state.status || {}).streak : null);
   renderApplied($('applied'), state.configured ? (state.status || {}).applied : null);
+  const rest = breakInfo(state);
+  if (rest.on) {
+    pill.className = 'pill clear';
+    pill.textContent = 'On break';
+    $('summary').textContent = 'Your sites are open until ' + timeLabel(rest.until) + '. Then blocking starts again.';
+  }
+  const used = rest.used && rest.minutes > 0 && !!(state.status && state.status.blocked);
+  $('break').classList.toggle('hidden', !(rest.on || rest.available || used));
+  $('break').disabled = !rest.on && !rest.available;
+  $('break').dataset.on = rest.on ? '1' : '';
+  $('break').textContent = rest.on ? 'End break now' : rest.available ? 'Take a ' + rest.minutes + ' min break' : "Today's break is used";
   if (isTesting(state)) {
     pill.className = 'pill blocked';
     pill.textContent = 'Test block on';
@@ -51,6 +62,7 @@ $('check').addEventListener('click', async () => {
     $('check').textContent = 'Check now';
   }
 });
+$('break').addEventListener('click', async () => render(await ($('break').dataset.on ? endBreak() : startBreak())));
 $('settings').addEventListener('click', openOptions);
 $('test').addEventListener('click', async () => render(await startTestBlock()));
 

@@ -8,7 +8,7 @@ import {
   RULE_ID, blockRule, hubRequestUrl, canvasItems, canvasPaths, COUNT_ANNOUNCEMENTS,
   LINKEDIN_BASE, profileUrn, linkedinConversationsPath, conversationList, linkedinItems,
   cleanSettings, LEGACY_SETTINGS, cleanSites, hostMatches,
-  parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday, isWorkUrl, addWorkMinute,
+  parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday, isWorkUrl, addWorkMinute, breakInfo,
 } from './lib.js';
 
 const POLL_MINUTES = 5;
@@ -28,11 +28,52 @@ export async function endTest() {
   return poll(false);
 }
 
-/** Blocks if the hub says so or a test is running. */
+/** Blocks if the hub says so, unless you are on your break, or if a test is running. */
 async function setBlock(blocked, count) {
-  const { testUntil } = await chrome.storage.local.get(['testUntil']);
+  const { testUntil, breakTime } = await chrome.storage.local.get(['testUntil', 'breakTime']);
   const testing = !!testUntil && testUntil > Date.now();
-  await applyBlock(blocked || testing, testing && !blocked ? 1 : count);
+  const rest = breakInfo({ breakTime });
+  await applyBlock((blocked && !rest.on) || testing, testing && !blocked ? 1 : count);
+  if (rest.on && !testing) {
+    await chrome.action.setBadgeBackgroundColor({ color: '#2E7D4F' });
+    await chrome.action.setBadgeText({ text: rest.left + 'm' });
+  }
+}
+
+/** Opens your blocked sites for the length of a break, once a day. */
+export async function startBreak(now = Date.now()) {
+  const state = await chrome.storage.local.get(null);
+  const rest = breakInfo(state, now);
+  if (!rest.available) return state;
+  const until = now + rest.minutes * 60000;
+  const day = dayIn(new Date(now), cleanSettings(state.settings).timeZone);
+  await chrome.storage.local.set({ breakTime: { day, until } });
+  chrome.alarms.create('break-end', { when: until });
+  await reapply();
+  return chrome.storage.local.get(null);
+}
+
+/**
+ * Ends the break, on time or early, and keeps the day so it stays used. Tabs
+ * still open on a blocked site are sent to the blocked page, or a video that
+ * is already playing would just carry on.
+ */
+export async function endBreak(now = Date.now()) {
+  const { breakTime } = await chrome.storage.local.get(['breakTime']);
+  if (!breakTime || !breakTime.until) return chrome.storage.local.get(null);
+  await chrome.storage.local.set({ breakTime: { day: breakTime.day, until: 0 } });
+  await reapply();
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(tabs.filter((t) => t.url).map((t) => checkTab(t.id, t.url, now).catch(() => {})));
+  return chrome.storage.local.get(null);
+}
+
+/** Runs every minute: counts the break down, and ends it if its alarm was lost. */
+export async function breakTick(now = Date.now()) {
+  const { breakTime } = await chrome.storage.local.get(['breakTime']);
+  if (!breakTime || !breakTime.until) return;
+  if (breakTime.until <= now) await endBreak(now);
+  else await reapply();
 }
 
 export async function applyBlock(blocked, count) {
@@ -287,9 +328,9 @@ export async function shouldBlockTab(url, now = Date.now()) {
     return false;
   }
   if (!/^https?:$/.test(u.protocol)) return false;
-  const { status, testUntil, sites, configured } = await chrome.storage.local.get(['status', 'testUntil', 'sites', 'configured']);
+  const { status, testUntil, sites, configured, breakTime } = await chrome.storage.local.get(['status', 'testUntil', 'sites', 'configured', 'breakTime']);
   const testing = !!testUntil && testUntil > now;
-  const on = testing || (configured !== false && !!(status && status.blocked));
+  const on = testing || (configured !== false && !!(status && status.blocked) && !breakInfo({ breakTime }, now).on);
   return on && hostMatches(u.hostname, cleanSites(sites));
 }
 
@@ -304,8 +345,8 @@ export function updatedAddress(info, tab) {
   return info.status === 'complete' && tab && tab.url ? tab.url : null;
 }
 
-export async function checkTab(tabId, url) {
-  if (await shouldBlockTab(url)) {
+export async function checkTab(tabId, url, now = Date.now()) {
+  if (await shouldBlockTab(url, now)) {
     await chrome.tabs.update(tabId, { url: chrome.runtime.getURL('blocked.html') + '#' + url });
   }
 }
@@ -341,7 +382,11 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'poll') poll(false);
     if (alarm.name === 'test-end') endTest();
-    if (alarm.name === 'track') trackMinute().catch(() => {});
+    if (alarm.name === 'break-end') endBreak();
+    if (alarm.name === 'track') {
+      trackMinute().catch(() => {});
+      breakTick().catch(() => {});
+    }
   });
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === 'refresh') {
@@ -350,6 +395,14 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
     }
     if (msg && msg.type === 'test-block') {
       startTest().then(sendResponse);
+      return true;
+    }
+    if (msg && msg.type === 'start-break') {
+      startBreak().then(sendResponse);
+      return true;
+    }
+    if (msg && msg.type === 'end-break') {
+      endBreak().then(sendResponse);
       return true;
     }
     return false;

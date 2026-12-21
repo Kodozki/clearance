@@ -1,5 +1,5 @@
-import { clockLabel, cleanSites, hostMatches } from './lib.js';
-import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, isTesting } from './ui.js';
+import { clockLabel, cleanSites, hostMatches, breakInfo } from './lib.js';
+import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, isTesting, startBreak, timeLabel } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -21,7 +21,8 @@ const siteName = safeOriginal ? new URL(safeOriginal).hostname.replace(/^www\./,
 function render(state) {
   const status = state.status || { blocked: false, items: [] };
   const testing = isTesting(state);
-  const blocked = status.blocked || testing;
+  const rest = breakInfo(state);
+  const blocked = (status.blocked && !rest.on) || testing;
   $('blocked').classList.toggle('hidden', !blocked);
   $('clear').classList.toggle('hidden', blocked);
   $('site').textContent = siteName ? siteName + (blocked ? ' is blocked for now' : ' is open again') : '';
@@ -36,6 +37,9 @@ function render(state) {
       $('lead').textContent = 'This site opens again once each item below is handled. It checks again every time you open it.';
     }
     renderItems($('items'), items);
+  } else if (rest.on) {
+    $('clear-title').textContent = 'On break';
+    $('clear-lead').textContent = 'Your sites are open until ' + timeLabel(rest.until) + '. Then blocking starts again.';
   } else if (status.freeAfter) {
     $('clear-title').textContent = 'Free time';
     $('clear-lead').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at 6 AM.';
@@ -43,6 +47,10 @@ function render(state) {
     $('clear-title').textContent = 'Not blocked';
     $('clear-lead').textContent = 'Real blocking starts once the hub is set up in Settings.';
   }
+  const used = rest.used && rest.minutes > 0 && status.blocked;
+  $('break').classList.toggle('hidden', !(rest.available || used));
+  $('break').disabled = !rest.available;
+  $('break').textContent = rest.available ? 'Take a ' + rest.minutes + ' min break' : "Today's break is used";
   renderStreak($('streak'), state.configured ? status.streak : null);
   renderApplied($('applied'), state.configured ? status.applied : null);
   $('checked').textContent = state.configured ? 'Last checked ' + ago(state.lastOkAt) : '';
@@ -74,6 +82,12 @@ async function checkNow() {
 
 $('check').addEventListener('click', checkNow);
 
+$('break').addEventListener('click', async () => {
+  const state = await startBreak();
+  render(state);
+  if (breakInfo(state).on && safeOriginal) location.replace(safeOriginal);
+});
+
 $('continue').addEventListener('click', () => {
   location.href = safeOriginal || 'https://www.google.com/';
 });
@@ -84,6 +98,10 @@ const RECENT_MS = 20 * 1000;
 getState().then(async (state) => {
   render(state);
   if (!state.configured || isTesting(state)) return;
+  if (breakInfo(state).on) {
+    if (safeOriginal) location.replace(safeOriginal);
+    return;
+  }
   const fresh = state.lastOkAt && Date.now() - state.lastOkAt < RECENT_MS;
   const after = fresh ? state : await checkNow();
   const clear = after && after.status && !after.status.blocked && !isTesting(after);

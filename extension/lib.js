@@ -214,6 +214,35 @@ export function clockLabel(hhmm) {
   return ((h % 12) || 12) + (m === '00' ? '' : ':' + m) + (h < 12 ? ' AM' : ' PM');
 }
 
+/* ---------- the once-a-day break ---------- */
+
+export const DEFAULT_BREAK_MINUTES = 30;
+
+/** Minutes a break lasts, from 5 to 120. 0 turns breaks off. */
+export function cleanBreakMinutes(value) {
+  const n = value === undefined || value === null || value === '' ? DEFAULT_BREAK_MINUTES : Number(value);
+  return n === 0 || (Number.isInteger(n) && n >= 5 && n <= 120) ? n : DEFAULT_BREAK_MINUTES;
+}
+
+/**
+ * Where today's break stands, from what is in storage. breakTime is
+ * { day, until }: the day it was used and when it ends. You can only start one
+ * while something is blocked, so it is never spent when it would do nothing.
+ */
+export function breakInfo(state, now = Date.now()) {
+  const minutes = cleanBreakMinutes(state.breakMinutes);
+  const taken = state.breakTime || {};
+  const on = !!taken.until && taken.until > now;
+  const used = taken.day === dayIn(new Date(now), cleanSettings(state.settings).timeZone);
+  const blocked = !!state.configured && !!(state.status && state.status.blocked);
+  return {
+    minutes, on, used,
+    until: on ? taken.until : 0,
+    left: on ? Math.ceil((taken.until - now) / 60000) : 0,
+    available: minutes > 0 && blocked && !on && !used,
+  };
+}
+
 /* ---------- Canvas (read through your normal Canvas login) ---------- */
 
 export const DUE_WINDOW_HOURS = 48;

@@ -661,3 +661,55 @@ test('reloading a tab already on a blocked site is checked, but leaving one is n
   assert.strictEqual(updatedAddress({ title: 'X' }, x), null);
   assert.strictEqual(updatedAddress({ status: 'complete' }, {}), null, 'a site Clearance cannot see');
 });
+
+test('the break opens blocked sites once a day, then closes them again with any tabs left open', async () => {
+  const store = { configured: true, breakMinutes: 30, status: { blocked: true, items: [{ kind: 'quota' }, { kind: 'email' }] } };
+  globalThis.chrome = fakeChrome(store);
+  const moved = [];
+  chrome.tabs = {
+    query: async () => [{ id: 1, url: 'https://www.youtube.com/watch?v=a' }, { id: 2, url: 'https://docs.google.com/' }, { id: 3 }],
+    update: async (id, o) => moved.push([id, o.url]),
+  };
+  const { startBreak, endBreak, breakTick, reapply, shouldBlockTab } = await import('../extension/background.js?break' + Date.now());
+  const { breakInfo } = await import('../extension/lib.js');
+  const start = Date.now();
+  await reapply();
+  assert.ok(chrome.rules.has(1), 'blocked before the break');
+
+  await startBreak(start);
+  assert.strictEqual(store.breakTime.until, start + 30 * 60000);
+  assert.ok(!chrome.rules.has(1), 'open during the break');
+  assert.strictEqual(chrome.badge.text, '30m');
+  assert.strictEqual(await shouldBlockTab('https://x.com/home'), false);
+  assert.ok(chrome.alarms.created.some((a) => a.name === 'break-end' && a.when === start + 30 * 60000));
+  await startBreak(start + 60000);
+  assert.strictEqual(store.breakTime.until, start + 30 * 60000, 'a second click does not make it longer');
+  await breakTick(start + 60000);
+  assert.deepStrictEqual(moved, [], 'nothing closes early');
+
+  await breakTick(start + 30 * 60000);
+  assert.ok(chrome.rules.has(1), 'blocked again');
+  assert.strictEqual(chrome.badge.text, '2');
+  assert.deepStrictEqual(moved, [[1, 'chrome-extension://abc/blocked.html#https://www.youtube.com/watch?v=a']]);
+
+  // Same day: used. A later day: there is a new one.
+  store.breakTime.day = breakInfo(store, start).used ? store.breakTime.day : 'wrong';
+  assert.strictEqual(breakInfo(store, start).available, false);
+  await startBreak(start);
+  assert.strictEqual(store.breakTime.until, 0, 'only one a day');
+  assert.strictEqual(breakInfo(store, start + 24 * 3600000).available, true);
+  await endBreak(start);
+  assert.strictEqual(moved.length, 1, 'ending when there is no break does nothing');
+});
+
+test('a break is not spent when nothing is blocked, and 0 minutes turns breaks off', async () => {
+  const { breakInfo, cleanBreakMinutes } = await import('../extension/lib.js');
+  const blocked = { configured: true, status: { blocked: true } };
+  assert.strictEqual(breakInfo(blocked).available, true);
+  assert.strictEqual(breakInfo(blocked).minutes, 30);
+  assert.strictEqual(breakInfo({ configured: true, status: { blocked: false } }).available, false);
+  assert.strictEqual(breakInfo({ status: { blocked: true } }).available, false);
+  assert.strictEqual(breakInfo({ ...blocked, breakMinutes: 0 }).available, false);
+  assert.strictEqual(cleanBreakMinutes(45), 45);
+  assert.strictEqual(cleanBreakMinutes(500), 30);
+});

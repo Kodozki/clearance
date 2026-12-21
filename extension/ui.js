@@ -22,6 +22,7 @@ function demoState() {
         ];
   return {
     configured: true,
+    breakTime: mode === 'break' ? { day: '', until: now + 24 * 60000 } : undefined,
     testUntil: mode === 'test' ? now + 60000 : undefined,
     status: { blocked: items.length > 0, items, applied: { count: 1, goal: 3, total: 27, since: '2026-12-01' }, streak: { current: mode === 'clear' ? 5 : 4, best: 9, doneToday: mode === 'clear' }, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
     lastOkAt: now - 4 * 60000,
@@ -45,6 +46,21 @@ export async function refreshState() {
 export async function startTestBlock() {
   if (!HAS_CHROME) return demoState();
   return chrome.runtime.sendMessage({ type: 'test-block' });
+}
+
+export async function startBreak() {
+  if (!HAS_CHROME) return demoState();
+  return chrome.runtime.sendMessage({ type: 'start-break' });
+}
+
+export async function endBreak() {
+  if (!HAS_CHROME) return demoState();
+  return chrome.runtime.sendMessage({ type: 'end-break' });
+}
+
+/** A time like "1:32 PM". */
+export function timeLabel(ms) {
+  return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
 export function isTesting(state) {
