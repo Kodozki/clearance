@@ -137,8 +137,22 @@ function makeEnv(opts) {
     Gmail: {
       Users: {
         getProfile: () => ({ emailAddress: 'me@example.com' }),
+        Threads: {
+          get: (user, id) => {
+            if (opts.threadsError) throw new Error(opts.threadsError);
+            return { messages: opts.threads[id].map((m) => ({
+              labelIds: m.labels, internalDate: String(now),
+              payload: { headers: [{ name: 'Subject', value: m.subject }, { name: 'From', value: m.from }] },
+            })) };
+          },
+        },
         Messages: {
           list: (user, o) => {
+            if (/^in:sent to:/.test(o.q)) return (opts.wroteTo || []).includes(o.q.slice(11)) ? { messages: [{ id: 's', threadId: 's' }] } : {};
+            if (/-from:me /.test(o.q)) {
+              queries.push(o.q);
+              return { messages: Object.keys(opts.threads || {}).map((id) => ({ id: id + '-m', threadId: id })) };
+            }
             if (!/thanks for applying/.test(o.q)) mailQueries.push(o.q);
             const src = o && /thanks for applying/.test(o.q) ? applied : gmail;
             if (src === applied) queries.push(o.q);
@@ -178,7 +192,7 @@ test('refresh blocks on outstanding Canvas work, unread announcements and UCSD m
   assert.strictEqual(mail.length, 1, 'two messages in one thread count once');
   assert.strictEqual(mail[0].from, 'Prof Lai');
   assert.strictEqual(mail[0].url, 'https://mail.google.com/mail/u/me@example.com/#inbox/t1', 'opens in the right Gmail account');
-  assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0, tasks: 0, projects: 0 });
+  assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0, tasks: 0, projects: 0, replies: 0 });
   // the Canvas token goes in a header, never the URL
   for (const f of env.fetches) {
     assert.ok(!f.url.includes('tok'), 'token not in URL');
@@ -537,7 +551,7 @@ test('settings from the extension are checked, saved and used', () => {
   } });
   assert.deepStrictEqual(reply, { ok: true, settings: {
     canvasUrl: 'https://canvas.example.edu', schoolDomain: 'example.edu', ignoreSenders: ['news@example.edu'],
-    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [],
+    dailyApplications: 2, linkedin: false, tasks: false, replies: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [],
   } });
   const got = JSON.parse(env.run('doGet({ parameter: { key: "secret", settings: "1" } })').text);
   assert.strictEqual(got.settings.schoolDomain, 'example.edu', 'the school script can read them');
@@ -545,7 +559,7 @@ test('settings from the extension are checked, saved and used', () => {
 
   // a bad value falls back to the default instead of breaking the hub
   const bad = post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'javascript:alert(1)', dailyApplications: 500, timeZone: '../../x', linkedin: 'yes' } });
-  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [] });
+  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, replies: false, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [] });
 
   // Canvas links must be on your own Canvas
   post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'https://canvas.example.edu' } });
@@ -869,4 +883,53 @@ test('free time lasts through the night until 6 AM', () => {
   assert.strictEqual(at('2026-12-20T08:30:00Z').blocked, false, '12:30 AM is still free');
   assert.strictEqual(at('2026-12-20T13:59:00Z').blocked, false, '5:59 AM is still free');
   assert.strictEqual(at('2026-12-20T14:00:00Z').blocked, true, 'blocking starts again at 6 AM');
+});
+
+test('replies: people you have emailed block until you answer or archive, even once opened', () => {
+  const neil = '"Neil" <neil@tutors.example>';
+  const opts = {
+    gmail: [],
+    canvas: { courses: [], planner: [], announcements: [] },
+    settings: { replies: true },
+    wroteTo: ['old.friend@mail.example'],
+    threads: {
+      // read, you were in the thread, they wrote last
+      a: [{ labels: ['SENT'], from: 'me@example.com', subject: 'Video' }, { labels: ['INBOX'], from: neil, subject: 'Re: Video' }],
+      // you wrote last
+      b: [{ labels: ['INBOX'], from: neil, subject: 'Hi' }, { labels: ['SENT'], from: 'me@example.com', subject: 'Re: Hi' }],
+      // a new conversation from someone you wrote to before
+      c: [{ labels: ['INBOX', 'UNREAD'], from: 'old.friend@mail.example', subject: 'Lunch?' }],
+      // never wrote to them
+      d: [{ labels: ['INBOX', 'UNREAD'], from: 'Shop <hello@shop.example>', subject: 'Welcome' }],
+      // an unsent draft is not an answer
+      e: [{ labels: ['SENT'], from: 'me@example.com', subject: 'Plan' }, { labels: ['INBOX'], from: neil, subject: 'Re: Plan' }, { labels: ['DRAFT'], from: 'me@example.com', subject: 'Re: Plan' }],
+      // automatic mail in a thread you wrote in
+      f: [{ labels: ['SENT'], from: 'me@example.com', subject: 'Help' }, { labels: ['INBOX'], from: 'no-reply@help.example', subject: 'Re: Help' }],
+    },
+  };
+  const env = makeEnv(opts);
+  let s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.strictEqual(s.blocked, true);
+  assert.deepStrictEqual(s.items.map((i) => [i.kind, i.from, i.title]), [
+    ['reply', 'Neil', 'Video'], ['reply', 'old.friend@mail.example', 'Lunch?'], ['reply', 'Neil', 'Plan'],
+  ]);
+  assert.strictEqual(s.counts.replies, 3);
+  assert.strictEqual(s.items[0].url, 'https://mail.google.com/mail/u/me@example.com/#inbox/a');
+  assert.match(env.queries[0], /^in:inbox newer_than:7d /, 'archived conversations are out');
+  assert.match(env.queries[0], /-from:ucsd\.edu/, 'school mail has its own check');
+
+  // A Gmail error keeps them. Then all answered or archived: clear.
+  opts.threadsError = 'Gmail is down';
+  s = env.run('refresh()');
+  assert.strictEqual(s.items.length, 3);
+  assert.ok(s.errors.some((e) => /^gmail-replies: Gmail is down/.test(e)));
+  delete opts.threadsError;
+  opts.threads = { b: opts.threads.b };
+  assert.strictEqual(env.run('refresh()').blocked, false);
+});
+
+test('replies off means no search and nothing from it blocks', () => {
+  const env = makeEnv({ gmail: [], canvas: { courses: [], planner: [], announcements: [] }, props: { REPLIES_REPORT: JSON.stringify({ items: [{ kind: 'reply', title: 'x' }] }) } });
+  assert.strictEqual(env.run('refresh()').blocked, false);
+  assert.strictEqual(env.queries.length, 0);
 });

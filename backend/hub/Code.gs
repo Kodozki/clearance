@@ -36,6 +36,9 @@ const CONFIG = {
   announcementLookbackDays: 14,
   maxEmails: 15,
   maxTasks: 15,
+  // Personal email from people you have written to, waiting on your answer.
+  maxReplies: 10,
+  replyLookbackDays: 7,
   // When the application total starts, also count this many days before today.
   backfillDays: 7,
   schoolStaleMinutes: 30,
@@ -57,6 +60,7 @@ const DEFAULT_SETTINGS = {
   dailyApplications: 0, // applications to send each day. 0 turns this off.
   linkedin: false, // block until LinkedIn messages are answered
   tasks: false, // block until Google Tasks due today or earlier are done
+  replies: false, // block until people you have emailed before get an answer
   timeZone: 'America/Los_Angeles', // when "today" starts
   freeAfter: '', // like "22:00". From then until 6 AM nothing blocks. Empty means never.
   projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
@@ -145,6 +149,7 @@ function cleanSettings_(raw) {
   if (Number.isInteger(n) && n >= 0 && n <= 20) out.dailyApplications = n;
   if (typeof raw.linkedin === 'boolean') out.linkedin = raw.linkedin;
   if (typeof raw.tasks === 'boolean') out.tasks = raw.tasks;
+  if (typeof raw.replies === 'boolean') out.replies = raw.replies;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
   out.projects = cleanProjects_(raw.projects);
@@ -501,6 +506,10 @@ function refresh() {
 
     const prevPersonal = readJson_(props, 'PERSONAL_REPORT');
     const mail = collect('gmail-personal', function () { return searchEmail_('personal', emailQuery_(s)); }, prevPersonal);
+    if (s.replies) {
+      const replies = collect('gmail-replies', function () { return getReplyItems_(s); }, readJson_(props, 'REPLIES_REPORT'));
+      props.setProperty('REPLIES_REPORT', JSON.stringify({ items: replies, checkedAt: now.toISOString() }));
+    }
     const day = dayKey_(now, s);
     let applied;
     try {
@@ -544,7 +553,8 @@ function compose_(props, now) {
   const linkedin = s.linkedin ? readLinkedinReport_(props, now, errors) : [];
   const tasks = s.tasks ? personal.tasks || [] : [];
   const projects = projectItems_(props, now, s, errors);
-  const status = buildStatus_(due.concat(tasks, projects, quota, linkedin, ann, personal.items || [], school), now.toISOString(), errors);
+  const replies = s.replies ? (readJson_(props, 'REPLIES_REPORT') || {}).items || [] : [];
+  const status = buildStatus_(due.concat(tasks, projects, quota, linkedin, replies, ann, personal.items || [], school), now.toISOString(), errors);
   status.applied = { count: appliedToday_(personal.applied, now, s), goal: s.dailyApplications };
   const tally = readJson_(props, 'APPLIED_TOTAL');
   if (tally) {
@@ -740,6 +750,7 @@ function buildStatus_(items, checkedAt, errors) {
       linkedin: count('linkedin'),
       tasks: count('task'),
       projects: count('project'),
+      replies: count('reply'),
     },
     checkedAt: checkedAt,
     errors: errors,
@@ -926,6 +937,68 @@ function searchEmail_(account, query) {
     });
 }
 
+/**
+ * Conversations in the inbox where someone you have emailed before wrote last.
+ * Replying clears one, and so does archiving it when no answer is needed.
+ * Opening it does not, because the other person is still waiting. Anyone you
+ * have never written to is left out, which keeps out ads and automatic mail.
+ */
+function getReplyItems_(s) {
+  const ignore = ALWAYS_IGNORE.concat(s.ignoreSenders);
+  // Mail from your school or work domain has its own check.
+  const skip = (s.schoolDomain ? [s.schoolDomain] : []).concat(ignore);
+  const q = 'in:inbox newer_than:' + CONFIG.replyLookbackDays + 'd -from:me ' +
+    '-category:promotions -category:social -category:updates -category:forums ' +
+    skip.map(function (x) { return '-from:' + x; }).join(' ');
+  const res = Gmail.Users.Messages.list('me', { q: q, maxResults: 40 });
+  const inbox = gmailInboxUrl_();
+  const seen = {};
+  const wrote = {};
+  const items = [];
+  ((res && res.messages) || []).forEach(function (m) {
+    if (seen[m.threadId] || items.length >= CONFIG.maxReplies) return;
+    seen[m.threadId] = true;
+    const thread = Gmail.Users.Threads.get('me', m.threadId, { format: 'metadata', metadataHeaders: ['Subject', 'From'] });
+    const msgs = (thread.messages || []).filter(function (x) {
+      const labels = x.labelIds || [];
+      return labels.indexOf('DRAFT') < 0 && labels.indexOf('TRASH') < 0;
+    });
+    const last = msgs[msgs.length - 1];
+    if (!last || hasLabel_(last, 'SENT')) return;
+    const h = {};
+    ((last.payload && last.payload.headers) || []).forEach(function (x) { h[x.name.toLowerCase()] = x.value; });
+    const address = senderAddress_(h.from || '');
+    if (!address || skip.some(function (x) { return address.indexOf(x) >= 0; })) return;
+    if (!msgs.some(function (x) { return hasLabel_(x, 'SENT'); })) {
+      if (!(address in wrote)) {
+        const sent = Gmail.Users.Messages.list('me', { q: 'in:sent to:' + address, maxResults: 1 });
+        wrote[address] = !!(sent && sent.messages && sent.messages.length);
+      }
+      if (!wrote[address]) return;
+    }
+    items.push({
+      source: 'gmail-replies',
+      kind: 'reply',
+      title: clip_(String(h.subject || '').replace(/^(\s*(re|fwd?):\s*)+/i, '') || '(no subject)'),
+      from: clip_(senderName_(h.from || ''), 60),
+      at: new Date(Number(last.internalDate)).toISOString(),
+      url: inbox + m.threadId,
+    });
+  });
+  return items;
+}
+
+function hasLabel_(msg, label) {
+  return (msg.labelIds || []).indexOf(label) >= 0;
+}
+
+/** "Neil <neil@x.com>" -> "neil@x.com". Empty if it is not a plain address. */
+function senderAddress_(from) {
+  const m = /<([^<>]+)>\s*$/.exec(from);
+  const address = (m ? m[1] : from).trim().toLowerCase();
+  return /^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(address) ? address : '';
+}
+
 /** Links open in the right Gmail account even when you are signed in to several. */
 function gmailInboxUrl_() {
   let email = '';
@@ -975,6 +1048,7 @@ function describe_(item, now) {
     return 'New ' + (item.course ? item.course + ' ' : '') + 'announcement: ' + item.title;
   }
   if (item.kind === 'quota') return item.title + ' (' + item.detail + ')';
+  if (item.kind === 'reply') return 'Reply to ' + (item.from || 'someone') + ': ' + item.title;
   if (item.kind === 'linkedin') return 'Reply to ' + (item.from || 'someone') + ' on LinkedIn';
   if (item.kind === 'task') return item.title + (item.overdue ? ' (overdue)' : ' (due today)');
   if (item.kind === 'project') return item.title + ' (' + item.detail + ')';

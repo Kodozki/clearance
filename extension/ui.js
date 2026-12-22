@@ -17,6 +17,7 @@ function demoState() {
           { kind: 'project', title: 'Work on Squad', detail: '25 of 60 min', goal: 'time', at: '', url: '#' },
           { kind: 'quota', title: 'Send 2 more applications today', detail: '1 of 3 done', at: '', url: '' },
           { kind: 'linkedin', title: 'A pigeon is waiting for your reply', from: 'Pigeon (not real)', at: iso(-3), url: '#' },
+          { kind: 'reply', title: 'Can you teach my goldfish algebra?', from: 'Goldfish owner (not real)', at: iso(-5), url: '#' },
           { kind: 'announcement', title: 'Class is now held on a trampoline', course: 'BOUNCE 9', at: iso(-2), url: '#' },
           { kind: 'email', account: 'school', title: 'Your cat has been accepted to college', from: 'Admissions (not real)', at: iso(-1), url: '#' },
         ];
@@ -134,6 +135,7 @@ function tagFor(item) {
   }
   if (item.kind === 'announcement') return { text: 'Unread announcement', cls: 'tag ann' };
   if (item.kind === 'quota') return { text: item.detail || 'Applications', cls: 'tag due' };
+  if (item.kind === 'reply') return { text: 'Needs a reply', cls: 'tag mail' };
   if (item.kind === 'linkedin') return { text: 'LinkedIn', cls: 'tag mail' };
   if (item.kind === 'task') return { text: item.overdue ? 'Overdue task' : 'Due today', cls: item.overdue ? 'tag urgent' : 'tag due' };
   if (item.kind === 'project') return { text: item.detail || 'Project', cls: 'tag due' };
@@ -144,6 +146,7 @@ function actionFor(item) {
   if (item.kind === 'due') return 'Submit it or mark it done in Canvas';
   if (item.kind === 'announcement') return 'Open it in Canvas';
   if (item.kind === 'quota') return 'Counted from "thanks for applying" emails';
+  if (item.kind === 'reply') return 'Reply, or archive it if it needs no answer';
   if (item.kind === 'linkedin') return 'Reply, react or archive it on LinkedIn';
   if (item.kind === 'task') return 'Check it off in Google Tasks';
   if (item.kind === 'project' && item.goal === 'work') return 'Time on work sites counts, like Google Docs, Figma, GitHub or Canvas';
@@ -166,7 +169,7 @@ export function renderItems(list, items, limit) {
     const top = el('div', 'item-top');
     const tag = tagFor(item);
     top.append(el('span', tag.cls, tag.text));
-    const meta = item.kind === 'email' ? item.from : item.kind === 'task' ? item.list : item.course;
+    const meta = item.kind === 'email' || item.kind === 'reply' ? item.from : item.kind === 'task' ? item.list : item.course;
     if (meta) top.append(el('span', 'meta', meta));
     li.append(top);
     li.append(el('div', 'title', item.title));

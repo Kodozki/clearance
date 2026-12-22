@@ -145,6 +145,7 @@ export const DEFAULT_SETTINGS = {
   dailyApplications: 0, // applications to send each day. 0 turns this off.
   linkedin: false, // block until LinkedIn messages are answered
   tasks: false, // block until Google Tasks due today or earlier are done
+  replies: false, // block until people you have emailed before get an answer
   timeZone: 'America/Los_Angeles', // when "today" starts
   freeAfter: '', // like "22:00". From then until 6 AM nothing blocks. Empty means never.
   projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
@@ -196,6 +197,7 @@ export function cleanSettings(raw) {
   if (Number.isInteger(n) && n >= 0 && n <= 20) out.dailyApplications = n;
   if (typeof raw.linkedin === 'boolean') out.linkedin = raw.linkedin;
   if (typeof raw.tasks === 'boolean') out.tasks = raw.tasks;
+  if (typeof raw.replies === 'boolean') out.replies = raw.replies;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
   out.projects = cleanProjects(raw.projects);

@@ -18,6 +18,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('dailyApplications').value = String(s.dailyApplications);
   $('linkedin').checked = s.linkedin;
   $('tasks').checked = s.tasks;
+  $('replies').checked = s.replies;
   $('freeAfter').value = s.freeAfter;
   $('breakMinutes').value = String(cleanBreakMinutes(breakMinutes));
   $('githubUser').value = s.githubUser;
@@ -403,6 +404,7 @@ $('save').addEventListener('click', async () => {
     dailyApplications: daily,
     linkedin: $('linkedin').checked,
     tasks: $('tasks').checked,
+    replies: $('replies').checked,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     freeAfter: $('freeAfter').value,
     projects,

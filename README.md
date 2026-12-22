@@ -15,6 +15,7 @@ You choose which of these to turn on in the extension's settings.
   - **Any change today:** for a Figma file, a Google Doc, Sheet or Slides, or a GitHub repo. It clears once you've edited the file or pushed to the repo today. Figma edits count from the desktop app too.
   - **Time in Chrome:** for any site, like Notion, Canva or an online course. Minutes count only while that page is the tab in front, Chrome is the app in front, and you've used the mouse or keyboard in the last 2 minutes.
 - **Email:** an unread email from the last 3 days from one domain, like your school (`yourschool.edu`) or your company (`yourcompany.com`). Promotions, social tabs, noreply addresses and any senders you list are skipped.
+- **Replies you owe:** a conversation from the last 7 days in the hub's Gmail where someone you've emailed before wrote last. Reply, or archive it if it needs no answer. Opening it isn't enough, since they're still waiting. People you've never written to don't count.
 - **Applications:** fewer than your daily goal of job or internship applications. Each "thanks for applying" email since midnight counts as one; rejections don't.
 - **LinkedIn:** a conversation from the last 7 days where the other person sent the last message. Reply, react to their message, or archive it if it needs no answer. Sponsored messages never count.
 
