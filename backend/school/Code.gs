@@ -122,7 +122,9 @@ function gmailInboxUrl_() {
   } catch (err) {
     // fall back to the first signed-in account
   }
-  return 'https://mail.google.com/mail/u/' + (email || '0') + '/#inbox/';
+  // Gmail stopped accepting the address in the path (/mail/u/you@x.com/), so
+  // it goes in authuser. #all also opens mail you have archived since.
+  return 'https://mail.google.com/mail/' + (email ? '?authuser=' + encodeURIComponent(email) : 'u/0/') + '#all/';
 }
 
 function senderName_(from) {

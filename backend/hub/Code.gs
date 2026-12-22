@@ -418,7 +418,10 @@ function doPost(e) {
 
 function cleanSchoolItems_(list) {
   return list.slice(0, CONFIG.maxEmails).map(function (i) {
-    const url = typeof i.url === 'string' && i.url.indexOf('https://mail.google.com/') === 0 ? i.url : '';
+    let url = typeof i.url === 'string' && i.url.indexOf('https://mail.google.com/') === 0 ? i.url : '';
+    // School scripts set up before v0.15.2 send a link style that Gmail no longer opens.
+    const old = /^https:\/\/mail\.google\.com\/mail\/u\/([^\/?#]+@[^\/?#]+)\/#inbox\/(\w+)$/.exec(url);
+    if (old) url = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(old[1]) + '#all/' + old[2];
     return {
       source: 'gmail-school',
       kind: 'email',
@@ -1007,7 +1010,9 @@ function gmailInboxUrl_() {
   } catch (err) {
     // fall back to the first signed-in account
   }
-  return 'https://mail.google.com/mail/u/' + (email || '0') + '/#inbox/';
+  // Gmail stopped accepting the address in the path (/mail/u/you@x.com/), so
+  // it goes in authuser. #all also opens mail you have archived since.
+  return 'https://mail.google.com/mail/' + (email ? '?authuser=' + encodeURIComponent(email) : 'u/0/') + '#all/';
 }
 
 function senderName_(from) {

@@ -191,7 +191,7 @@ test('refresh blocks on outstanding Canvas work, unread announcements and UCSD m
   const mail = s.items.filter((i) => i.kind === 'email');
   assert.strictEqual(mail.length, 1, 'two messages in one thread count once');
   assert.strictEqual(mail[0].from, 'Prof Lai');
-  assert.strictEqual(mail[0].url, 'https://mail.google.com/mail/u/me@example.com/#inbox/t1', 'opens in the right Gmail account');
+  assert.strictEqual(mail[0].url, 'https://mail.google.com/mail/?authuser=me%40example.com#all/t1', 'opens in the right Gmail account');
   assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0, tasks: 0, projects: 0, replies: 0 });
   // the Canvas token goes in a header, never the URL
   for (const f of env.fetches) {
@@ -303,6 +303,11 @@ test('school report via doPost is checked, cleaned and merged right away', () =>
   assert.strictEqual(s.items[0].url, '', 'non-Gmail links are dropped');
   assert.ok(!s.errors.some((e) => e.startsWith('school inbox')));
 
+  // links from an older school script are turned into ones Gmail opens
+  const oldLink = { key: 'secret', items: [{ title: 'Hi', url: 'https://mail.google.com/mail/u/me@school.edu/#inbox/1a2b' }] };
+  env.run('doPost({ postData: { contents: ' + JSON.stringify(JSON.stringify(oldLink)) + ' } })');
+  assert.strictEqual(JSON.parse(env.store.STATUS).items[0].url, 'https://mail.google.com/mail/?authuser=me%40school.edu#all/1a2b');
+
   // reading the email clears it on the next report
   const empty = { key: 'secret', items: [] };
   env.run('doPost({ postData: { contents: ' + JSON.stringify(JSON.stringify(empty)) + ' } })');
@@ -349,7 +354,7 @@ test('school script reports to the hub and fails loudly if the hub refuses', () 
   assert.strictEqual(posted[1].o.method, 'post');
   const sent = JSON.parse(posted[1].o.payload);
   assert.strictEqual(sent.key, 'secret');
-  assert.strictEqual(sent.items[0].url, 'https://mail.google.com/mail/u/me@example.com/#inbox/t1');
+  assert.strictEqual(sent.items[0].url, 'https://mail.google.com/mail/?authuser=me%40example.com#all/t1');
 
   const env2 = makeEnv({
     file: 'backend/school/Code.gs',
@@ -914,7 +919,7 @@ test('replies: people you have emailed block until you answer or archive, even o
     ['reply', 'Neil', 'Video'], ['reply', 'old.friend@mail.example', 'Lunch?'], ['reply', 'Neil', 'Plan'],
   ]);
   assert.strictEqual(s.counts.replies, 3);
-  assert.strictEqual(s.items[0].url, 'https://mail.google.com/mail/u/me@example.com/#inbox/a');
+  assert.strictEqual(s.items[0].url, 'https://mail.google.com/mail/?authuser=me%40example.com#all/a');
   assert.match(env.queries[0], /^in:inbox newer_than:7d /, 'archived conversations are out');
   assert.match(env.queries[0], /-from:ucsd\.edu/, 'school mail has its own check');
 
