@@ -128,13 +128,41 @@ async function sendReport(hubUrl, apiKey, source, fields) {
   return reply;
 }
 
-/** Sends your settings to the hub when they changed since the last time. */
-async function syncSettings(hubUrl, apiKey, settings) {
+/**
+ * Keeps your settings here and in the hub the same. Saving the settings page
+ * sends them to the hub. Otherwise the hub's copy wins, so an update that adds
+ * a setting never sends old choices back over newer ones. Returns the
+ * settings to use.
+ */
+export async function syncSettings(hubUrl, apiKey, settings, pull) {
   const { settingsSynced } = await chrome.storage.local.get(['settingsSynced']);
-  const wanted = JSON.stringify({ hubUrl, settings });
-  if (settingsSynced === wanted) return;
-  await sendReport(hubUrl, apiKey, 'settings', { settings });
-  await chrome.storage.local.set({ settingsSynced: wanted });
+  if (!sameSettings(settingsSynced, hubUrl, settings)) {
+    await sendReport(hubUrl, apiKey, 'settings', { settings });
+    await chrome.storage.local.set({ settingsSynced: JSON.stringify({ hubUrl, settings }) });
+    return settings;
+  }
+  if (!pull) return settings;
+  const res = await fetch(hubUrl + '?settings=1&key=' + encodeURIComponent(apiKey), { cache: 'no-store', redirect: 'follow' });
+  const reply = await res.json();
+  if (!reply || !reply.settings) return settings;
+  // An older hub may not know every setting, so keep yours for those.
+  const merged = cleanSettings({ ...settings, ...reply.settings });
+  if (JSON.stringify(merged) === JSON.stringify(settings)) return settings;
+  // You may have saved the settings page while the hub was answering.
+  const latest = await chrome.storage.local.get(['settings', 'settingsSynced', 'hubUrl']);
+  if (latest.hubUrl !== hubUrl || !sameSettings(latest.settingsSynced, hubUrl, cleanSettings(latest.settings))) return cleanSettings(latest.settings);
+  await chrome.storage.local.set({ settings: merged, settingsSynced: JSON.stringify({ hubUrl, settings: merged }) });
+  return merged;
+}
+
+/** True if these settings are what the hub was last sent. Both are cleaned first, so a setting added by an update is not a change. */
+function sameSettings(synced, hubUrl, settings) {
+  try {
+    const last = JSON.parse(synced);
+    return last.hubUrl === hubUrl && JSON.stringify(cleanSettings(last.settings)) === JSON.stringify(settings);
+  } catch (err) {
+    return false;
+  }
 }
 
 async function linkedinGet(path, csrf, accept) {
@@ -260,12 +288,12 @@ export async function poll(refresh = false) {
     await setBlock(false);
     return chrome.storage.local.get(null);
   }
-  const settings = cleanSettings(stored.settings);
+  let settings = cleanSettings(stored.settings);
   // Settings first, so the hub checks the right things. Then Canvas and
   // LinkedIn, so the status below already includes them. A problem with one
   // (like being signed out) is shown but does not stop the rest.
   try {
-    await syncSettings(hubUrl, apiKey, settings);
+    settings = await syncSettings(hubUrl, apiKey, settings, refresh);
     await chrome.storage.local.set({ settingsError: null });
   } catch (err) {
     await chrome.storage.local.set({ settingsError: String((err && err.message) || err) });

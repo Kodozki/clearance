@@ -713,3 +713,39 @@ test('a break is not spent when nothing is blocked, and 0 minutes turns breaks o
   assert.strictEqual(cleanBreakMinutes(45), 45);
   assert.strictEqual(cleanBreakMinutes(500), 30);
 });
+
+test('an update never sends old settings over the hub\'s, and the hub\'s newer ones are picked up', async () => {
+  const { cleanSettings } = await import('../extension/lib.js');
+  const { syncSettings } = await import('../extension/background.js?sync' + Date.now());
+  const hub = 'https://script.google.com/macros/s/a/exec';
+  const old = cleanSettings({ dailyApplications: 3 });
+  delete old.replies; // saved before that setting existed
+  const store = { hubUrl: hub, apiKey: 'k', settings: old, settingsSynced: JSON.stringify({ hubUrl: hub, settings: old }) };
+  globalThis.chrome = fakeChrome(store);
+  let hubSettings = cleanSettings({ dailyApplications: 0, freeAfter: '22:00', replies: true });
+  const posts = [];
+  let during = () => {};
+  globalThis.fetch = async (url, o) => {
+    if (o && o.method === 'POST') { posts.push(JSON.parse(o.body).settings); return { json: async () => ({ ok: true }) }; }
+    during();
+    return { json: async () => ({ settings: hubSettings }) };
+  };
+  assert.strictEqual((await syncSettings(hub, 'k', cleanSettings(store.settings), false)).dailyApplications, 3);
+  assert.strictEqual(posts.length, 0, 'a new setting alone sends nothing');
+  const used = await syncSettings(hub, 'k', cleanSettings(store.settings), true);
+  assert.strictEqual(posts.length, 0);
+  assert.strictEqual(used.freeAfter, '22:00');
+  assert.strictEqual(store.settings.dailyApplications, 0, 'the settings page shows it too');
+
+  // Saving the settings page still sends yours.
+  store.settings = cleanSettings({ ...store.settings, freeAfter: '21:00' });
+  await syncSettings(hub, 'k', store.settings, true);
+  assert.strictEqual(posts.length, 1);
+  assert.strictEqual(posts[0].freeAfter, '21:00');
+
+  // Saving while the hub is answering keeps what you saved.
+  during = () => { store.settings = cleanSettings({ ...store.settings, freeAfter: '20:00' }); };
+  hubSettings = cleanSettings({ freeAfter: '23:00' });
+  await syncSettings(hub, 'k', store.settings, true);
+  assert.strictEqual(store.settings.freeAfter, '20:00');
+});
