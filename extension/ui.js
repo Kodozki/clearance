@@ -26,7 +26,7 @@ function demoState() {
     configured: true,
     breakTime: mode === 'break' ? { day: '', until: now + 24 * 60000 } : undefined,
     testUntil: mode === 'test' ? now + 60000 : undefined,
-    status: { blocked: items.length > 0, items, applied: { count: 1, goal: 3, total: 27, since: '2026-12-01' }, done: [{ name: 'LeetCode', done: 3, count: 3, unit: '' }, { name: 'Khan Academy', done: 32, count: 30, unit: 'min' }], streak: { current: mode === 'clear' ? 5 : 4, best: 9, doneToday: mode === 'clear' }, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
+    status: { blocked: items.length > 0, items, applied: { count: 1, goal: 3, total: 27, since: '2026-12-01' }, done: [{ name: 'Duolingo', done: 1, count: 1, unit: '' }, { name: 'Khan Academy', done: 32, count: 30, unit: 'min' }], streak: { current: mode === 'clear' ? 5 : 4, best: 9, doneToday: mode === 'clear' }, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
     lastOkAt: now - 4 * 60000,
     lastError: null,
   };
