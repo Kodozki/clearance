@@ -153,6 +153,7 @@ export const DEFAULT_SETTINGS = {
   workMinutes: 0, // minutes on work sites each day. 0 turns this off.
   workSites: [], // more sites that count as work
   notWorkSites: [], // sites that never count as work
+  goals: [], // up to 8 daily goals, like { type: 'leetcode', user: 'you', count: 3 }
 };
 
 // Versions before 0.5 were built for UCSD with these choices baked in, so an
@@ -206,6 +207,7 @@ export function cleanSettings(raw) {
   if (Number.isInteger(w) && w >= 0 && w <= 720) out.workMinutes = w;
   out.workSites = cleanHosts(raw.workSites || []);
   out.notWorkSites = cleanHosts(raw.notWorkSites || []);
+  out.goals = cleanGoals(raw.goals);
   return out;
 }
 
@@ -493,6 +495,113 @@ export function cleanProjects(raw) {
   return out;
 }
 
+/* ---------- daily goals (3 LeetCode problems, 50 Anki cards, 30 min on a site) ---------- */
+
+export const MAX_GOALS = 8;
+
+/**
+ * What a daily goal can count. Same types and limits as GOAL_TYPES in the hub.
+ *   user:   needs a username on that site
+ *   origin: what Chrome must allow so the extension can read the count
+ * Goals without an origin are counted by the hub (email) or by the timer (time).
+ */
+export const GOAL_TYPES = {
+  leetcode: { label: 'LeetCode problems solved', unit: 'problems a day', user: true, min: 1, max: 20, start: 3, origin: 'https://leetcode.com/*' },
+  codeforces: { label: 'Codeforces problems solved', unit: 'problems a day', user: true, min: 1, max: 20, start: 2, origin: 'https://codeforces.com/*' },
+  github: { label: 'GitHub pushes', unit: 'pushes a day', user: true, min: 1, max: 20, start: 1, origin: 'https://api.github.com/*' },
+  anki: { label: 'Anki cards reviewed', unit: 'cards a day', min: 1, max: 2000, start: 50, origin: 'http://127.0.0.1/*' },
+  duolingo: { label: 'Duolingo lesson', unit: 'a day', user: true, min: 1, max: 1, start: 1, origin: 'https://www.duolingo.com/*' },
+  time: { label: 'Time on a site', unit: 'minutes a day', min: 5, max: 600, start: 30 },
+  sentmail: { label: 'New emails you send', unit: 'emails a day', min: 1, max: 20, start: 2 },
+  gotmail: { label: 'Emails you get with a phrase', unit: 'emails a day', min: 1, max: 20, start: 1 },
+};
+
+/** "https://leetcode.com/u/you/" or "@you" -> "you". Empty if it is not a username. */
+export function goalUser(value) {
+  const text = String(value || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop().replace(/^@/, '');
+  return /^[A-Za-z0-9._-]{1,40}$/.test(text) ? text : '';
+}
+
+/** The id a goal's count is saved under. The hub works out the same one. */
+export function goalKey(goal) {
+  if (goal.type === 'time') return parseProject(goal.url).key;
+  if (goal.type === 'gotmail') return 'gotmail:' + goal.phrase.toLowerCase();
+  return goal.type + (goal.user ? ':' + goal.user.toLowerCase() : '');
+}
+
+/** Keeps up to 8 valid goals, one per thing counted. */
+export function cleanGoals(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const r of raw) {
+    const type = r && Object.hasOwn(GOAL_TYPES, r.type) ? GOAL_TYPES[r.type] : null;
+    if (!type) continue;
+    const goal = { type: r.type };
+    if (type.user) {
+      goal.user = goalUser(r.user);
+      if (!goal.user) continue;
+    }
+    if (r.type === 'time') {
+      const p = parseProject(r.url);
+      if (!p) continue;
+      goal.url = String(r.url).trim().slice(0, 300);
+      goal.name = String(r.name || '').trim().slice(0, 40) || p.host || p.label;
+    }
+    if (r.type === 'gotmail') {
+      goal.phrase = String(r.phrase || '').replace(/["\\\s]+/g, ' ').trim().slice(0, 80);
+      if (goal.phrase.length < 3) continue;
+      goal.name = String(r.name || '').trim().slice(0, 40) || goal.phrase.slice(0, 40);
+    }
+    const n = Number(r.count);
+    goal.count = Number.isInteger(n) && n >= type.min && n <= type.max ? n : type.start;
+    const key = goalKey(goal);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(goal);
+    if (out.length >= MAX_GOALS) break;
+  }
+  return out;
+}
+
+/** Time goals in the same shape as projects, so the same timer counts them. Skips ones a project already times. */
+export function timeGoals(settings) {
+  const timed = new Set((settings.projects || []).filter((p) => p.goal === 'time').map((p) => parseProject(p.url).key));
+  return (settings.goals || [])
+    .filter((g) => g.type === 'time' && !timed.has(goalKey(g)))
+    .map((g) => ({ name: g.name, url: g.url, goal: 'time', minutes: g.count }));
+}
+
+/** Different problems solved today, from LeetCode's list of recent accepted answers. */
+export function leetcodeSolved(list, day, timeZone) {
+  return new Set((list || []).filter((x) => x && dayIn(new Date(Number(x.timestamp) * 1000), timeZone) === day).map((x) => x.titleSlug)).size;
+}
+
+/** Different problems solved today, from a Codeforces submission list. */
+export function codeforcesSolved(list, day, timeZone) {
+  return new Set((list || [])
+    .filter((x) => x && x.verdict === 'OK' && x.problem && dayIn(new Date(x.creationTimeSeconds * 1000), timeZone) === day)
+    .map((x) => (x.problem.contestId || x.problem.problemsetName) + ':' + x.problem.index)).size;
+}
+
+/** Pushes today, from a GitHub user's events. A first push to a new branch is listed as creating it. */
+export function githubPushes(events, day, timeZone) {
+  return (events || []).filter((e) => e && (e.type === 'PushEvent' || (e.type === 'CreateEvent' && e.payload && e.payload.ref_type === 'branch'))
+    && dayIn(new Date(e.created_at), timeZone) === day).length;
+}
+
+/** 1 if a Duolingo user's streak already includes today. */
+export function duolingoDone(user, day) {
+  const streak = user && user.streakData && user.streakData.currentStreak;
+  return streak && streak.endDate === day ? 1 : 0;
+}
+
+/** Cards reviewed on a day, from Anki's [["2026-12-23", 40], ...] list. */
+export function ankiReviewed(days, day) {
+  const row = (days || []).find((d) => d && d[0] === day);
+  return row ? Number(row[1]) || 0 : 0;
+}
+
 /** "2026-12-19" for a date in a time zone. */
 export function dayIn(date, timeZone) {
   try {
@@ -619,7 +728,7 @@ export function isWorkUrl(url, settings, blockedSites) {
   if (!host) return false;
   if (hostIn(host, settings.notWorkSites) || hostIn(host, blockedSites)) return false;
   if (hostIn(host, settings.workSites)) return true;
-  if ((settings.projects || []).some((p) => tabMatchesProject(url, p))) return true;
+  if ((settings.projects || []).concat(timeGoals(settings)).some((p) => tabMatchesProject(url, p))) return true;
   const canvas = settings.canvasUrl && hostOf(settings.canvasUrl);
   if (canvas && hostIn(host, [canvas])) return true;
   if (settings.schoolDomain && hostIn(host, [settings.schoolDomain])) return true;

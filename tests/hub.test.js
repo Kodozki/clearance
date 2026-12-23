@@ -148,6 +148,11 @@ function makeEnv(opts) {
         },
         Messages: {
           list: (user, o) => {
+            if (opts.goalMail && /^in:sent -to:me|order confirmed/.test(o.q)) {
+              if (opts.goalMail.error) throw new Error(opts.goalMail.error);
+              queries.push(o.q);
+              return { messages: /^in:sent/.test(o.q) ? opts.goalMail.sent : opts.goalMail.got };
+            }
             if (/^in:sent to:/.test(o.q)) return (opts.wroteTo || []).includes(o.q.slice(11)) ? { messages: [{ id: 's', threadId: 's' }] } : {};
             if (/-from:me /.test(o.q)) {
               queries.push(o.q);
@@ -192,7 +197,7 @@ test('refresh blocks on outstanding Canvas work, unread announcements and UCSD m
   assert.strictEqual(mail.length, 1, 'two messages in one thread count once');
   assert.strictEqual(mail[0].from, 'Prof Lai');
   assert.strictEqual(mail[0].url, 'https://mail.google.com/mail/?authuser=me%40example.com#all/t1', 'opens in the right Gmail account');
-  assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0, tasks: 0, projects: 0, replies: 0 });
+  assert.deepStrictEqual(s.counts, { due: 2, announcements: 1, email: 1, quota: 0, linkedin: 0, tasks: 0, projects: 0, replies: 0, goals: 0 });
   // the Canvas token goes in a header, never the URL
   for (const f of env.fetches) {
     assert.ok(!f.url.includes('tok'), 'token not in URL');
@@ -552,11 +557,11 @@ test('settings from the extension are checked, saved and used', () => {
   delete env.store.SETTINGS;
   const reply = post(env, { key: 'secret', source: 'settings', settings: {
     canvasUrl: 'https://canvas.example.edu/', schoolDomain: '@Example.edu', ignoreSenders: ['news@example.edu', 'bad sender!'],
-    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [],
+    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [],
   } });
   assert.deepStrictEqual(reply, { ok: true, settings: {
     canvasUrl: 'https://canvas.example.edu', schoolDomain: 'example.edu', ignoreSenders: ['news@example.edu'],
-    dailyApplications: 2, linkedin: false, tasks: false, replies: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [],
+    dailyApplications: 2, linkedin: false, tasks: false, replies: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [],
   } });
   const got = JSON.parse(env.run('doGet({ parameter: { key: "secret", settings: "1" } })').text);
   assert.strictEqual(got.settings.schoolDomain, 'example.edu', 'the school script can read them');
@@ -564,7 +569,7 @@ test('settings from the extension are checked, saved and used', () => {
 
   // a bad value falls back to the default instead of breaking the hub
   const bad = post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'javascript:alert(1)', dailyApplications: 500, timeZone: '../../x', linkedin: 'yes' } });
-  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, replies: false, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [] });
+  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, replies: false, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [] });
 
   // Canvas links must be on your own Canvas
   post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'https://canvas.example.edu' } });
@@ -937,4 +942,52 @@ test('replies off means no search and nothing from it blocks', () => {
   const env = makeEnv({ gmail: [], canvas: { courses: [], planner: [], announcements: [] }, props: { REPLIES_REPORT: JSON.stringify({ items: [{ kind: 'reply', title: 'x' }] }) } });
   assert.strictEqual(env.run('refresh()').blocked, false);
   assert.strictEqual(env.queries.length, 0);
+});
+
+test('daily goals block until each one is met', () => {
+  const goals = [
+    { type: 'leetcode', user: 'me', count: 3 },
+    { type: 'anki', count: 50 },
+    { type: 'time', name: 'Khan Academy', url: 'khanacademy.org', count: 20 },
+    { type: 'sentmail', count: 2 },
+    { type: 'gotmail', name: 'Sales', phrase: 'order confirmed', count: 1 },
+  ];
+  const goalMail = {
+    sent: [{ id: 'a', threadId: 'a' }, { id: 'c', threadId: 'b' }], // one new conversation, one reply
+    got: [],
+  };
+  const env = makeEnv({ canvas: { courses: [], planner: [], announcements: [] }, gmail: [], settings: { goals }, goalMail });
+  let s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  const list = () => s.items.filter((i) => i.kind === 'goal').map((i) => i.title + ' | ' + i.detail);
+  assert.deepStrictEqual(list(), [
+    'Solve 3 more LeetCode problems | 0 of 3 done',
+    'Review 50 more Anki cards | 0 of 50 done',
+    'Spend time on Khan Academy | 0 of 20 min',
+    'Send 1 more new email | 1 of 2 done',
+    'Sales: 1 more today | Not done yet',
+  ]);
+  assert.strictEqual(s.counts.goals, 5);
+  assert.strictEqual(s.items.find((i) => i.goal === 'time').url, 'https://khanacademy.org');
+  assert.match(env.run('doGet({ parameter: { key: "secret", format: "text" } })').text, /^Blocked: Solve 3 more LeetCode problems \(0 of 3 done\)/);
+
+  const today = env.run('dayKey_(new Date())');
+  const report = (counts, minutes, day) => post(env, { key: 'secret', source: 'projects', day: day || today, minutes, edited: {}, counts });
+  report({ 'leetcode:me': 3, anki: 50 }, { 'web:khanacademy.org': 20 }, '2000-01-01');
+  s = JSON.parse(env.store.STATUS);
+  assert.strictEqual(list().length, 5, "another day's counts do not help");
+  report({ 'leetcode:me': 2, anki: 50, 'bad:x': 5, 'leetcode:you': 'lots' }, { 'web:khanacademy.org': 20 });
+  s = JSON.parse(env.store.STATUS);
+  assert.deepStrictEqual(list(), ['Solve 1 more LeetCode problem | 2 of 3 done', 'Send 1 more new email | 1 of 2 done', 'Sales: 1 more today | Not done yet']);
+  assert.deepStrictEqual(JSON.parse(env.store.PROJECTS_REPORT).counts, { 'leetcode:me': 2, anki: 50 });
+
+  goalMail.error = 'Gmail is down';
+  s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.ok(list().includes('Send 1 more new email | 1 of 2 done'), 'keeps the last count');
+  assert.ok(s.errors.some((e) => /email goals: Gmail is down/.test(e)));
+  goalMail.error = '';
+  goalMail.sent.push({ id: 'd', threadId: 'd' });
+  goalMail.got.push({ id: 'e', threadId: 'e' });
+  report({ 'leetcode:me': 3, anki: 50 }, { 'web:khanacademy.org': 20 });
+  s = JSON.parse(JSON.stringify(env.run('refresh()')));
+  assert.strictEqual(s.blocked, false);
 });

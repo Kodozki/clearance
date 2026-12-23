@@ -1,6 +1,6 @@
 # Clearance
 
-Clearance blocks the sites you pick (YouTube, X and Instagram to start) until you've actually done your work, then unblocks them. It checks your Google Tasks, your projects, your school or work email, Canvas, your daily job applications and your LinkedIn replies on its own, so there's no box to tick to get around it. Students and people with jobs can both use it: turn on only what fits you. It works in Chrome on a laptop and on an iPhone, and it's free to run.
+Clearance blocks the sites you pick (YouTube, X and Instagram to start) until you've actually done your work, then unblocks them. It checks your Google Tasks, your projects, your school or work email, Canvas, your LinkedIn replies and daily goals you pick, like 3 LeetCode problems or 3 job applications, on its own, so there's no box to tick to get around it. Students and people with jobs can both use it: turn on only what fits you. It works in Chrome on a laptop and on an iPhone, and it's free to run.
 
 ![Blocked page](docs/blocked.jpg)
 
@@ -16,7 +16,13 @@ You choose which of these to turn on in the extension's settings.
   - **Time in Chrome:** for any site, like Notion, Canva or an online course. Minutes count only while that page is the tab in front, Chrome is the app in front, and you've used the mouse or keyboard in the last 2 minutes.
 - **Email:** an unread email from the last 3 days from one domain, like your school (`yourschool.edu`) or your company (`yourcompany.com`). Promotions, social tabs, noreply addresses and any senders you list are skipped.
 - **Replies you owe:** a conversation from the last 7 days in the hub's Gmail where someone you've emailed before wrote last. Reply, or archive it if it needs no answer. Opening it isn't enough, since they're still waiting. People you've never written to don't count.
-- **Applications:** fewer than your daily goal of job or internship applications. Each "thanks for applying" email since midnight counts as one; rejections don't.
+- **Daily goals:** up to 8 things you want to do every day, each with its own number. All of them are checked, not ticked off:
+  - LeetCode or Codeforces problems solved, GitHub pushes and a Duolingo lesson, read from your public profile
+  - Anki cards reviewed, read from Anki on the same computer through the free AnkiConnect add-on
+  - Minutes on a site, with Khan Academy, Quizlet, Coursera, Overleaf and Handshake ready to pick, or any site you type
+  - New emails you send, for networking. Replies don't count.
+  - Emails you get with a phrase you pick
+  - Job or internship applications. Each "thanks for applying" email since midnight counts as one; rejections don't.
 - **LinkedIn:** a conversation from the last 7 days where the other person sent the last message. Reply, react to their message, or archive it if it needs no answer. Sponsored messages never count.
 
 If nothing you turned on needs attention, the sites are open.
@@ -75,7 +81,7 @@ Fill in what you want checked, then click **Save and test**:
    - **Email ending to keep up with:** like `yourschool.edu` or `yourcompany.com`.
    - **Canvas address** (students): what you see in the address bar on Canvas, like `canvas.yourschool.edu`.
    - **Senders to ignore:** mass mail that shouldn't block.
-   - **Applications to send each day:** 0 turns this off. While it is on, the popup and blocked page also show how many applications you have sent in total, starting from the week before you turned it on.
+   - **Daily goals:** choose one from the list and set the number. Chrome asks once for permission to read each site you add. While the job applications goal is on, the popup and blocked page also show how many applications you have sent in total, starting from the week before you turned it on. LeetCode and Duolingo have no official way to read this, so those two could stop working if the sites change.
    - **Block until LinkedIn messages are answered:** tick it to turn it on.
 If you entered a Canvas address, Chrome asks to let Clearance read it. Click **Allow**.
 

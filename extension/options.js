@@ -1,6 +1,7 @@
 import {
   isValidHubUrl, canvasOrigin, cleanSettings, HUB_TEMPLATE_URL, cleanSites, siteFromInput, siteOrigins, rankHistory, MAX_SITES,
   parseProject, projectOrigins, MAX_PROJECTS, suggestProjects, cleanHosts, cleanBreakMinutes,
+  GOAL_TYPES, MAX_GOALS, goalUser, goalKey,
 } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +16,8 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('canvasUrl').value = s.canvasUrl.replace(/^https:\/\//, '');
   $('schoolDomain').value = s.schoolDomain;
   $('ignoreSenders').value = s.ignoreSenders.join(', ');
-  $('dailyApplications').value = String(s.dailyApplications);
+  if (s.dailyApplications) addGoalRow({ type: 'applications', count: s.dailyApplications });
+  s.goals.forEach(addGoalRow);
   $('linkedin').checked = s.linkedin;
   $('tasks').checked = s.tasks;
   $('replies').checked = s.replies;
@@ -59,6 +61,115 @@ function renderWorkToday(progress) {
     li.append(site, m, b);
     list.append(li);
   }
+}
+
+/* ---------- daily goals ---------- */
+
+// Job applications have their own setting in the hub, since it also keeps a
+// running total of them. Here they are one more kind of goal.
+const APPLICATIONS = { label: 'Job applications', unit: 'applications a day', min: 1, max: 20, start: 3 };
+const goalType = (type) => (type === 'applications' ? APPLICATIONS : GOAL_TYPES[type]);
+
+const GOAL_HINTS = {
+  leetcode: 'Different problems with an accepted answer today. LeetCode shows this on your public profile, so there is nothing to sign in to.',
+  codeforces: 'Different problems accepted today, read from your public profile.',
+  github: "Pushes to any public repo. Private ones count too if you add a GitHub token under Projects. GitHub can take a few minutes to list a push.",
+  anki: 'Needs Anki on this computer with the free AnkiConnect add-on (code 2055492159). Keep Anki open while you review.',
+  duolingo: 'Done once your streak includes today.',
+  time: 'Counts while the site is the tab in front and you are active.',
+  sentmail: "New conversations you start from the hub's Gmail. Replies and emails to yourself do not count.",
+  gotmail: "Emails that arrive in the hub's Gmail today with this phrase in them, like a receipt or a confirmation.",
+  applications: 'Counted from "thanks for applying" emails in the hub\'s Gmail since midnight.',
+};
+
+function addGoalRow(goal) {
+  const type = goalType(goal.type);
+  const li = document.createElement('li');
+  li.dataset.type = goal.type;
+  li.innerHTML = `
+    <div class="prow"><span class="gtitle"></span><button class="remove" title="Remove this goal">×</button></div>
+    <input type="text" class="gname" placeholder="Name, like Khan Academy" maxlength="40" aria-label="Name">
+    <input type="text" class="guser" autocomplete="off" spellcheck="false" aria-label="Username">
+    <input type="text" class="gurl" placeholder="Site address, like khanacademy.org" spellcheck="false" aria-label="Site address">
+    <input type="text" class="gphrase" placeholder="Phrase to look for, like order confirmed" maxlength="80" aria-label="Phrase">
+    <div class="goalrow"><input type="number" class="gcount" step="1" aria-label="How many"><span class="gunit"></span></div>
+    <p class="hint"></p>`;
+  const q = (c) => li.querySelector(c);
+  q('.gtitle').textContent = type.label;
+  q('.gname').value = goal.name || '';
+  q('.guser').value = goal.user || '';
+  q('.guser').placeholder = 'Your ' + type.label.split(' ')[0] + ' username';
+  q('.gurl').value = goal.url || '';
+  q('.gphrase').value = goal.phrase || '';
+  q('.gcount').value = String(goal.count || type.start);
+  q('.gcount').min = String(type.min);
+  q('.gcount').max = String(type.max);
+  q('.gunit').textContent = type.unit;
+  q('.hint').textContent = GOAL_HINTS[goal.type];
+  const own = goal.type === 'time' || goal.type === 'gotmail';
+  q('.gname').classList.toggle('hidden', !own);
+  q('.guser').classList.toggle('hidden', !type.user);
+  q('.gurl').classList.toggle('hidden', goal.type !== 'time');
+  q('.gphrase').classList.toggle('hidden', goal.type !== 'gotmail');
+  q('.goalrow').classList.toggle('hidden', type.max === 1);
+  q('.remove').addEventListener('click', () => { li.remove(); updateGoalPicker(); });
+  $('goals').append(li);
+  updateGoalPicker();
+  return li;
+}
+
+/** Hides the picker when the list is full, and stops a second row for goals that can only be added once. */
+function updateGoalPicker() {
+  const rows = [...$('goals').children].map((li) => li.dataset.type);
+  $('addGoal').disabled = rows.filter((t) => t !== 'applications').length >= MAX_GOALS;
+  $('addGoal').options[0].textContent = $('addGoal').disabled ? 'That is the most goals you can have' : 'Choose one…';
+  for (const o of $('addGoal').options) o.disabled = ['anki', 'sentmail', 'applications'].includes(o.value) && rows.includes(o.value);
+}
+
+$('addGoal').addEventListener('change', () => {
+  const o = $('addGoal').selectedOptions[0];
+  $('addGoal').value = '';
+  if (!o || !o.value) return;
+  const li = addGoalRow({ type: o.value, name: o.dataset.name, url: o.dataset.url });
+  const first = [...li.querySelectorAll('input')].find((i) => !i.classList.contains('hidden') && !i.value) || li.querySelector('.gcount');
+  first.focus();
+});
+
+/** The goals on the page, or { error } with the first thing to fix. */
+function readGoals() {
+  const goals = [];
+  let applications = 0;
+  const seen = new Set();
+  for (const li of $('goals').children) {
+    const v = (c) => li.querySelector(c).value.trim();
+    const kind = li.dataset.type;
+    const type = goalType(kind);
+    const count = Number(v('.gcount'));
+    if (!Number.isInteger(count) || count < type.min || count > type.max) return { error: type.label + ' should be a whole number from ' + type.min + ' to ' + type.max + '.' };
+    if (kind === 'applications') {
+      applications = count;
+      continue;
+    }
+    const goal = { type: kind, count };
+    if (type.user) {
+      goal.user = goalUser(v('.guser'));
+      if (!goal.user) return { error: 'Add your ' + type.label.split(' ')[0] + ' username.' };
+    }
+    if (kind === 'time') {
+      goal.url = v('.gurl');
+      goal.name = v('.gname');
+      if (!parseProject(goal.url)) return { error: 'The site for ' + (goal.name || 'your time goal') + ' does not look right. Try something like khanacademy.org.' };
+    }
+    if (kind === 'gotmail') {
+      goal.phrase = v('.gphrase');
+      goal.name = v('.gname');
+      if (goal.phrase.replace(/["\\\s]+/g, ' ').trim().length < 3) return { error: 'Add the phrase to look for in your emails.' };
+    }
+    if (seen.has(goalKey(goal))) return { error: 'You have the same goal twice: ' + (goal.name || type.label) + '.' };
+    seen.add(goalKey(goal));
+    goals.push(goal);
+  }
+  return { goals, applications };
 }
 
 /* ---------- projects ---------- */
@@ -363,12 +474,12 @@ $('save').addEventListener('click', async () => {
   const apiKey = $('apiKey').value.trim();
   const canvasUrl = canvasOrigin($('canvasUrl').value);
   const domain = $('schoolDomain').value.trim().replace(/^@/, '').toLowerCase();
-  const daily = Number($('dailyApplications').value || 0);
+  const { goals, applications, error: goalError } = readGoals();
   if (!isValidHubUrl(hubUrl)) return show('The hub URL should be a script.google.com link ending in /exec.', false);
   if (!apiKey) return show('Connect your hub first, at the top of this page.', false);
   if (canvasUrl === null) return show('That Canvas address does not look right. Try something like canvas.yourschool.edu.', false);
   if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) return show('The email ending should look like yourschool.edu or yourcompany.com.', false);
-  if (!Number.isInteger(daily) || daily < 0 || daily > 20) return show('Applications per day should be a whole number from 0 to 20.', false);
+  if (goalError) return show(goalError, false);
   const projects = readProjects().filter((p) => p.url || p.name);
   for (const p of projects) {
     const parsed = parseProject(p.url);
@@ -390,18 +501,23 @@ $('save').addEventListener('click', async () => {
   const origins = [];
   if (canvasUrl) origins.push(canvasUrl + '/*');
   projects.filter((p) => p.goal === 'time').forEach((p) => origins.push(...projectOrigins(p)));
+  for (const g of goals) {
+    if (g.type === 'time') origins.push(...projectOrigins(g));
+    else if (GOAL_TYPES[g.type].origin) origins.push(GOAL_TYPES[g.type].origin);
+  }
   // Work time has to see which site is in front, whatever it is.
   const permissions = workMinutes ? ['tabs'] : [];
   if (origins.length || permissions.length) {
     const granted = await chrome.permissions.request({ origins: [...new Set(origins)], permissions });
-    if (!granted) return show('Clearance needs your OK to read Canvas and see which site is in front for projects and work time. It stays on this computer.', false);
+    if (!granted) return show('Clearance needs your OK to read Canvas, check your daily goals and see which site is in front. Your browsing stays on this computer.', false);
   }
 
   const settings = cleanSettings({
     canvasUrl,
     schoolDomain: domain,
     ignoreSenders: $('ignoreSenders').value.split(/[,\s]+/).filter(Boolean),
-    dailyApplications: daily,
+    dailyApplications: applications,
+    goals,
     linkedin: $('linkedin').checked,
     tasks: $('tasks').checked,
     replies: $('replies').checked,

@@ -9,6 +9,7 @@ import {
   LINKEDIN_BASE, profileUrn, linkedinConversationsPath, conversationList, linkedinItems,
   cleanSettings, LEGACY_SETTINGS, cleanSites, hostMatches,
   parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday, isWorkUrl, addWorkMinute, breakInfo,
+  GOAL_TYPES, goalKey, timeGoals, leetcodeSolved, codeforcesSolved, githubPushes, duolingoDone, ankiReviewed,
 } from './lib.js';
 
 const POLL_MINUTES = 5;
@@ -208,7 +209,7 @@ async function todaysProgress(settings, now = new Date()) {
 export async function trackMinute(now = new Date()) {
   const stored = await chrome.storage.local.get(['settings', 'sites']);
   const settings = cleanSettings(stored.settings);
-  const timed = settings.projects.filter((p) => p.goal === 'time');
+  const timed = settings.projects.filter((p) => p.goal === 'time').concat(timeGoals(settings));
   if (!timed.length && !settings.workMinutes) return;
   if ((await chrome.idle.queryState(120)) !== 'active') return;
   const win = await chrome.windows.getLastFocused().catch(() => null);
@@ -235,20 +236,92 @@ async function figmaGet(path, token) {
   return res.json();
 }
 
-async function githubGet(path, token) {
+async function githubGet(path, token, notFound) {
   const headers = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = 'Bearer ' + token;
   const res = await fetch('https://api.github.com' + path, { headers });
-  if (res.status === 404) throw new Error('GitHub could not find one of your project repos. If it is private, add a GitHub token in Clearance settings.');
+  if (res.status === 404) throw new Error(notFound || 'GitHub could not find one of your project repos. If it is private, add a GitHub token in Clearance settings.');
   if (res.status === 401) throw new Error('GitHub did not accept your token. Make a new one and paste it in Clearance settings.');
   if (res.status === 403 || res.status === 429) throw new Error('GitHub is limiting requests right now. Adding a GitHub token in settings raises the limit.');
   if (!res.ok) throw new Error('GitHub returned ' + res.status);
   return res.json();
 }
 
+/* ---------- daily goals ---------- */
+
+async function goalJson(site, url, options) {
+  let res;
+  try {
+    res = await fetch(url, { credentials: 'omit', cache: 'no-store', ...options });
+  } catch (err) {
+    throw new Error('Could not reach ' + site + '.');
+  }
+  const data = await res.json().catch(() => null);
+  if (!data) throw new Error(site + ' returned ' + res.status + '.');
+  return data;
+}
+
+/** Reads how much of a goal is done today. Each site shows this without a login, from a public profile. */
+async function goalCount(goal, day, timeZone, githubToken) {
+  const user = encodeURIComponent(goal.user || '');
+  const missing = (site) => new Error(site + ' could not find the user ' + goal.user + '. Check it in Clearance settings.');
+  if (goal.type === 'leetcode') {
+    const data = await goalJson('LeetCode', 'https://leetcode.com/graphql', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: 'query($u:String!){matchedUser(username:$u){username} recentAcSubmissionList(username:$u,limit:20){titleSlug timestamp}}',
+        variables: { u: goal.user },
+      }),
+    });
+    if (!data.data || !data.data.matchedUser) throw missing('LeetCode');
+    return leetcodeSolved(data.data.recentAcSubmissionList, day, timeZone);
+  }
+  if (goal.type === 'codeforces') {
+    const data = await goalJson('Codeforces', 'https://codeforces.com/api/user.status?from=1&count=100&handle=' + user);
+    if (data.status !== 'OK') throw /not found/i.test(data.comment || '') ? missing('Codeforces') : new Error('Codeforces is busy right now.');
+    return codeforcesSolved(data.result, day, timeZone);
+  }
+  if (goal.type === 'github') {
+    // With a token this also lists your private repos.
+    const path = '/users/' + user + '/events' + (githubToken ? '' : '/public') + '?per_page=100';
+    return githubPushes(await githubGet(path, githubToken, 'GitHub could not find the user ' + goal.user + '. Check it in Clearance settings.'), day, timeZone);
+  }
+  if (goal.type === 'duolingo') {
+    const data = await goalJson('Duolingo', 'https://www.duolingo.com/2017-06-30/users?fields=users%7BstreakData%7BcurrentStreak%7D%7D&username=' + user);
+    if (!data.users || !data.users.length) throw missing('Duolingo');
+    return duolingoDone(data.users[0], day);
+  }
+  // Anki answers on this computer through its free AnkiConnect add-on.
+  const data = await goalJson('Anki', 'http://127.0.0.1:8765', { method: 'POST', body: JSON.stringify({ action: 'getNumCardsReviewedByDay', version: 6 }) })
+    .catch(() => { throw new Error('Open Anki with the AnkiConnect add-on so Clearance can count your cards.'); });
+  if (data.error) throw new Error('Anki said: ' + String(data.error).slice(0, 100));
+  return ankiReviewed(data.result, day);
+}
+
 /**
- * Checks Figma and GitHub projects with an "any change today" goal, then sends
- * today's minutes and edits to the hub. Google Docs edits are checked by the
+ * Updates today's counts for the goals a site or Anki keeps. A count never
+ * goes down during the day, and a goal that is met is not checked again.
+ */
+async function checkGoals(settings, progress, githubToken, problems) {
+  progress.counts = progress.counts || {};
+  for (const goal of settings.goals) {
+    const { origin } = GOAL_TYPES[goal.type];
+    const key = goalKey(goal);
+    const before = progress.counts[key] || 0;
+    if (!origin || before >= goal.count) continue;
+    try {
+      if (!(await chrome.permissions.contains({ origins: [origin] }))) throw new Error('Open Clearance settings and click Save to let it check your daily goals.');
+      progress.counts[key] = Math.max(before, await goalCount(goal, progress.day, settings.timeZone, githubToken));
+    } catch (err) {
+      problems.push(String((err && err.message) || err));
+    }
+  }
+}
+
+/**
+ * Checks Figma and GitHub projects with an "any change today" goal and your
+ * daily goals, then sends today's minutes, edits and counts to the hub. Google Docs edits are checked by the
  * hub itself. An edit stays counted for the rest of the day.
  */
 export async function reportProjects(hubUrl, apiKey, settings, now = new Date()) {
@@ -274,8 +347,12 @@ export async function reportProjects(hubUrl, apiKey, settings, now = new Date())
       problems.push(String((err && err.message) || err));
     }
   }
+  await checkGoals(settings, progress, githubToken, problems);
+  // The minute timer may have added time while the sites were answering.
+  const latest = await todaysProgress(settings, now);
+  if (latest.day === progress.day) Object.assign(progress, { minutes: latest.minutes, work: latest.work, workHosts: latest.workHosts });
   await chrome.storage.local.set({ projectProgress: progress });
-  await sendReport(hubUrl, apiKey, 'projects', { day: progress.day, minutes: progress.minutes, edited: progress.edited, work: progress.work || 0 });
+  await sendReport(hubUrl, apiKey, 'projects', { day: progress.day, minutes: progress.minutes, edited: progress.edited, counts: progress.counts, work: progress.work || 0 });
   if (problems.length) throw new Error([...new Set(problems)].join(' '));
 }
 
@@ -318,7 +395,7 @@ export async function poll(refresh = false) {
   } else {
     await chrome.storage.local.set({ linkedinError: null });
   }
-  if (settings.projects.length || settings.workMinutes) {
+  if (settings.projects.length || settings.workMinutes || settings.goals.length) {
     try {
       await reportProjects(hubUrl, apiKey, settings);
       await chrome.storage.local.set({ projectsError: null });

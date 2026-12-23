@@ -9,6 +9,8 @@
  *     the Chrome extension, which reads them through your normal logins
  *   - time spent on your projects in Chrome, and Figma and GitHub edits,
  *     also sent by the extension. Google Docs edits it checks itself.
+ *   - daily goals, like 3 LeetCode problems, counted by the extension.
+ *     Email goals it counts itself.
  *   - a separate school inbox, sent by the optional school script
  * It saves one answer, blocked or clear, which the Chrome extension and
  * the iPhone Shortcut read from this web app.
@@ -68,6 +70,20 @@ const DEFAULT_SETTINGS = {
   workMinutes: 0, // minutes on work sites each day. 0 turns this off.
   workSites: [], // more sites that count as work (the extension decides)
   notWorkSites: [], // sites that never count as work
+  goals: [], // up to 8 daily goals, like { type: 'leetcode', user: 'you', count: 3 }
+};
+
+// What a daily goal can count. Same types and limits as GOAL_TYPES in the
+// extension's lib.js.
+const GOAL_TYPES = {
+  leetcode: { user: true, min: 1, max: 20, start: 3, url: 'https://leetcode.com/problemset/' },
+  codeforces: { user: true, min: 1, max: 20, start: 2, url: 'https://codeforces.com/problemset' },
+  github: { user: true, min: 1, max: 20, start: 1, url: 'https://github.com/' },
+  anki: { min: 1, max: 2000, start: 50 },
+  duolingo: { user: true, min: 1, max: 1, start: 1, url: 'https://www.duolingo.com/learn' },
+  time: { min: 5, max: 600, start: 30 },
+  sentmail: { min: 1, max: 20, start: 2, mail: true },
+  gotmail: { min: 1, max: 20, start: 1, mail: true },
 };
 
 // Senders that never block, for everyone. A word like "noreply" matches any
@@ -158,6 +174,7 @@ function cleanSettings_(raw) {
   if (Number.isInteger(w) && w >= 0 && w <= 720) out.workMinutes = w;
   out.workSites = cleanHosts_(raw.workSites);
   out.notWorkSites = cleanHosts_(raw.notWorkSites);
+  out.goals = cleanGoals_(raw.goals);
   return out;
 }
 
@@ -227,6 +244,111 @@ function cleanProjects_(raw) {
   return out;
 }
 
+/* ---------- daily goals ---------- */
+
+/** The id a goal's count is saved under. Same as goalKey in the extension. */
+function goalKey_(goal) {
+  if (goal.type === 'time') return parseProject_(goal.url).key;
+  if (goal.type === 'gotmail') return 'gotmail:' + goal.phrase.toLowerCase();
+  return goal.type + (goal.user ? ':' + goal.user.toLowerCase() : '');
+}
+
+/** Same rules as cleanGoals in the extension: up to 8 valid goals, one per thing counted. */
+function cleanGoals_(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = {};
+  const out = [];
+  for (let i = 0; i < raw.length && out.length < 8; i++) {
+    const r = raw[i];
+    const type = r && Object.prototype.hasOwnProperty.call(GOAL_TYPES, r.type) ? GOAL_TYPES[r.type] : null;
+    if (!type) continue;
+    const goal = { type: r.type };
+    if (type.user) {
+      if (!/^[A-Za-z0-9._-]{1,40}$/.test(String(r.user || ''))) continue;
+      goal.user = String(r.user);
+    }
+    if (r.type === 'time') {
+      const p = parseProject_(r.url);
+      if (!p) continue;
+      goal.url = String(r.url).trim().slice(0, 300);
+      goal.name = String(r.name || '').trim().slice(0, 40) || p.host || p.id;
+    }
+    if (r.type === 'gotmail') {
+      goal.phrase = String(r.phrase || '').replace(/["\\\s]+/g, ' ').trim().slice(0, 80);
+      if (goal.phrase.length < 3) continue;
+      goal.name = String(r.name || '').trim().slice(0, 40) || goal.phrase.slice(0, 40);
+    }
+    const n = Number(r.count);
+    goal.count = Number.isInteger(n) && n >= type.min && n <= type.max ? n : type.start;
+    const key = goalKey_(goal);
+    if (seen[key]) continue;
+    seen[key] = true;
+    out.push(goal);
+  }
+  return out;
+}
+
+/**
+ * Counts today's email goals in this account's Gmail. For emails you send,
+ * only new conversations count (a thread's id is the id of its first
+ * message), so answering someone or writing to yourself does not. For emails
+ * you get, each conversation with the phrase counts once.
+ */
+function countMailGoals_(now, s) {
+  const after = ' after:' + Math.floor(midnight_(now, s) / 1000);
+  const counts = {};
+  s.goals.forEach(function (goal) {
+    if (!GOAL_TYPES[goal.type].mail) return;
+    const sent = goal.type === 'sentmail';
+    const q = (sent ? 'in:sent -to:me' : '-in:sent -in:drafts "' + goal.phrase + '"') + after;
+    const list = (Gmail.Users.Messages.list('me', { q: q, maxResults: 50 }) || {}).messages || [];
+    const threads = {};
+    list.forEach(function (m) { if (!sent || m.id === m.threadId) threads[m.threadId] = true; });
+    counts[goalKey_(goal)] = Object.keys(threads).length;
+  });
+  return counts;
+}
+
+/** One item per daily goal that is not met yet. */
+function goalItems_(props, now, s, mailGoals) {
+  const day = dayKey_(now, s);
+  const report = readJson_(props, 'PROJECTS_REPORT');
+  const today = report && report.day === day ? report : {};
+  const mail = mailGoals && mailGoals.day === day ? mailGoals.counts : {};
+  const items = [];
+  s.goals.forEach(function (goal) {
+    const key = goalKey_(goal);
+    const from = GOAL_TYPES[goal.type].mail ? mail : goal.type === 'time' ? today.minutes : today.counts;
+    const done = (from && from[key]) || 0;
+    const left = goal.count - done;
+    if (left <= 0) return;
+    let url = GOAL_TYPES[goal.type].url || '';
+    if (goal.type === 'time') url = /^https:\/\//.test(goal.url) ? goal.url : 'https://' + goal.url.replace(/^http:\/\//, '');
+    items.push({
+      source: 'goals',
+      kind: 'goal',
+      goal: goal.type,
+      title: goalTitle_(goal, left),
+      detail: goal.type === 'time' ? done + ' of ' + goal.count + ' min' : goal.count === 1 ? 'Not done yet' : done + ' of ' + goal.count + ' done',
+      at: '',
+      url: url,
+    });
+  });
+  return items;
+}
+
+function goalTitle_(goal, left) {
+  const some = function (one) { return left + ' more ' + one + (left === 1 ? '' : 's'); };
+  if (goal.type === 'leetcode') return 'Solve ' + some('LeetCode problem');
+  if (goal.type === 'codeforces') return 'Solve ' + some('Codeforces problem');
+  if (goal.type === 'github') return 'Push to GitHub ' + (goal.count === 1 ? 'today' : some('time'));
+  if (goal.type === 'anki') return 'Review ' + some('Anki card');
+  if (goal.type === 'duolingo') return "Do today's Duolingo lesson";
+  if (goal.type === 'sentmail') return 'Send ' + some('new email');
+  if (goal.type === 'gotmail') return goal.name + ': ' + left + ' more today';
+  return 'Spend time on ' + goal.name;
+}
+
 /** Keeps a projects report from the extension to plain numbers and true values. */
 function cleanProjectsReport_(body, now) {
   const minutes = {};
@@ -239,9 +361,14 @@ function cleanProjectsReport_(body, now) {
   Object.keys(body.edited || {}).slice(0, 20).forEach(function (k) {
     if (ok(k) && body.edited[k] === true) edited[k] = true;
   });
+  const counts = {};
+  Object.keys(body.counts || {}).slice(0, 20).forEach(function (k) {
+    const n = Number(body.counts[k]);
+    if (k.length <= 60 && /^(leetcode|codeforces|github|anki|duolingo)(:|$)/.test(k) && Number.isInteger(n) && n >= 0 && n <= 100000) counts[k] = n;
+  });
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day || '')) ? body.day : '';
   const work = Number(body.work);
-  return { day: day, minutes: minutes, edited: edited, work: Number.isInteger(work) && work >= 0 && work <= 1440 ? work : 0, reportedAt: now.toISOString() };
+  return { day: day, minutes: minutes, edited: edited, counts: counts, work: Number.isInteger(work) && work >= 0 && work <= 1440 ? work : 0, reportedAt: now.toISOString() };
 }
 
 /**
@@ -266,9 +393,10 @@ function checkDocEdits_(props, now, s) {
 
 /** One item per project whose goal for today is not met yet. */
 function projectItems_(props, now, s, errors) {
-  if (!s.projects.length && !s.workMinutes) return [];
+  const chromeGoals = s.goals.some(function (g) { return !GOAL_TYPES[g.type].mail; });
+  if (!s.projects.length && !s.workMinutes && !chromeGoals) return [];
   const day = dayKey_(now, s);
-  const needsChrome = s.workMinutes > 0 || s.projects.some(function (p) { return parseProject_(p.url).type !== 'gdoc' || p.goal === 'time'; });
+  const needsChrome = chromeGoals || s.workMinutes > 0 || s.projects.some(function (p) { return parseProject_(p.url).type !== 'gdoc' || p.goal === 'time'; });
   const report = readJson_(props, 'PROJECTS_REPORT');
   if (needsChrome) {
     if (!report) {
@@ -373,7 +501,7 @@ function doGet(e) {
  *   {key, items}                   from the school script every 5 minutes
  *   {key, source: 'canvas', items} from the Chrome extension every 5 minutes
  *   {key, source: 'linkedin', items} from the Chrome extension every 5 minutes
- *   {key, source: 'projects', day, minutes, edited} from the extension every 5 minutes
+ *   {key, source: 'projects', day, minutes, edited, counts} from the extension every 5 minutes
  *   {key, source: 'settings', settings} from the extension's settings page
  * Each report is saved on its own, then the status is rebuilt right away so
  * finishing something unblocks without waiting for the 10 minute timer.
@@ -523,6 +651,14 @@ function refresh() {
       const prev = prevPersonal && prevPersonal.applied;
       applied = prev && prev.day === day ? prev : { day: day, count: 0, companies: [] };
     }
+    let mailGoals = { day: day, counts: {} };
+    try {
+      mailGoals.counts = countMailGoals_(now, s);
+    } catch (err) {
+      errors.push('email goals: ' + (err && err.message ? err.message : String(err)));
+      const prev = prevPersonal && prevPersonal.mailGoals;
+      if (prev && prev.day === day) mailGoals = prev;
+    }
     const tasks = s.tasks
       ? collect('tasks', function () { return getTaskItems_(now, s); }, { items: (prevPersonal && prevPersonal.tasks) || [] })
       : [];
@@ -533,7 +669,7 @@ function refresh() {
         errors.push('google docs: ' + (err && err.message ? err.message : String(err)));
       }
     }
-    props.setProperty('PERSONAL_REPORT', JSON.stringify({ items: mail, tasks: tasks, applied: applied, errors: errors, checkedAt: now.toISOString() }));
+    props.setProperty('PERSONAL_REPORT', JSON.stringify({ items: mail, tasks: tasks, applied: applied, mailGoals: mailGoals, errors: errors, checkedAt: now.toISOString() }));
 
     return compose_(props, now);
   } finally {
@@ -556,8 +692,9 @@ function compose_(props, now) {
   const linkedin = s.linkedin ? readLinkedinReport_(props, now, errors) : [];
   const tasks = s.tasks ? personal.tasks || [] : [];
   const projects = projectItems_(props, now, s, errors);
+  const goals = goalItems_(props, now, s, personal.mailGoals);
   const replies = s.replies ? (readJson_(props, 'REPLIES_REPORT') || {}).items || [] : [];
-  const status = buildStatus_(due.concat(tasks, projects, quota, linkedin, replies, ann, personal.items || [], school), now.toISOString(), errors);
+  const status = buildStatus_(due.concat(tasks, projects, goals, quota, linkedin, replies, ann, personal.items || [], school), now.toISOString(), errors);
   status.applied = { count: appliedToday_(personal.applied, now, s), goal: s.dailyApplications };
   const tally = readJson_(props, 'APPLIED_TOTAL');
   if (tally) {
@@ -753,6 +890,7 @@ function buildStatus_(items, checkedAt, errors) {
       linkedin: count('linkedin'),
       tasks: count('task'),
       projects: count('project'),
+      goals: count('goal'),
       replies: count('reply'),
     },
     checkedAt: checkedAt,
@@ -1056,7 +1194,7 @@ function describe_(item, now) {
   if (item.kind === 'reply') return 'Reply to ' + (item.from || 'someone') + ': ' + item.title;
   if (item.kind === 'linkedin') return 'Reply to ' + (item.from || 'someone') + ' on LinkedIn';
   if (item.kind === 'task') return item.title + (item.overdue ? ' (overdue)' : ' (due today)');
-  if (item.kind === 'project') return item.title + ' (' + item.detail + ')';
+  if (item.kind === 'project' || item.kind === 'goal') return item.title + ' (' + item.detail + ')';
   return 'Email from ' + (item.from || 'someone') + ': ' + item.title;
 }
 

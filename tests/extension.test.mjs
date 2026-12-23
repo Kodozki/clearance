@@ -331,7 +331,7 @@ test('settings are cleaned the same way the hub does it', async () => {
   assert.strictEqual(canvasOrigin('not a url'), null);
   assert.deepStrictEqual(cleanSettings(null), DEFAULT_SETTINGS);
   assert.deepStrictEqual(cleanSettings({ canvasUrl: 'javascript:x', schoolDomain: '@Example.EDU', ignoreSenders: ['a@b.edu', 'no spaces!'], dailyApplications: 3, linkedin: true, tasks: true, replies: true, freeAfter: '9pm' }),
-    { canvasUrl: '', schoolDomain: 'example.edu', ignoreSenders: ['a@b.edu'], dailyApplications: 3, linkedin: true, tasks: true, replies: true, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [] });
+    { canvasUrl: '', schoolDomain: 'example.edu', ignoreSenders: ['a@b.edu'], dailyApplications: 3, linkedin: true, tasks: true, replies: true, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [] });
   assert.strictEqual(cleanSettings({ freeAfter: '22:00' }).freeAfter, '22:00');
 });
 
@@ -748,4 +748,120 @@ test('an update never sends old settings over the hub\'s, and the hub\'s newer o
   hubSettings = cleanSettings({ freeAfter: '23:00' });
   await syncSettings(hub, 'k', store.settings, true);
   assert.strictEqual(store.settings.freeAfter, '20:00');
+});
+
+const GOAL_SAMPLES = [
+  { type: 'leetcode', user: 'me_1', count: 3, extra: 'x' },
+  { type: 'leetcode', user: 'ME_1', count: 5 }, // same goal again
+  { type: 'codeforces', user: 'no spaces!', count: 2 },
+  { type: 'github', user: 'me', count: 99 },
+  { type: 'anki', count: 80 },
+  { type: 'duolingo', user: 'me', count: 4 },
+  { type: 'time', name: '', url: 'https://www.khanacademy.org/', count: 20 },
+  { type: 'time', url: 'nope', count: 20 },
+  { type: 'gotmail', name: 'Sales', phrase: ' order  "confirmed" ', count: 2 },
+  { type: 'gotmail', phrase: 'a', count: 2 },
+  { type: 'constructor', count: 1 },
+  { type: 'sentmail', count: 2 },
+  null,
+];
+
+test('daily goals are cleaned the same way in the extension and the hub', async () => {
+  const { cleanGoals, goalKey, goalUser, GOAL_TYPES } = await import('../extension/lib.js');
+  const goals = cleanGoals(GOAL_SAMPLES);
+  assert.deepStrictEqual(goals, [
+    { type: 'leetcode', user: 'me_1', count: 3 },
+    { type: 'github', user: 'me', count: 1 },
+    { type: 'anki', count: 80 },
+    { type: 'duolingo', user: 'me', count: 1 },
+    { type: 'time', url: 'https://www.khanacademy.org/', name: 'khanacademy.org', count: 20 },
+    { type: 'gotmail', phrase: 'order confirmed', name: 'Sales', count: 2 },
+    { type: 'sentmail', count: 2 },
+  ]);
+  assert.strictEqual(goalUser('https://leetcode.com/u/me_1/'), 'me_1');
+  assert.strictEqual(goalUser('@me'), 'me');
+
+  const vm = await import('node:vm');
+  const fs = await import('node:fs');
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(new URL('../backend/hub/Code.gs', import.meta.url), 'utf8'), ctx);
+  const inHub = (code) => JSON.parse(vm.runInContext('JSON.stringify(' + code + ')', ctx));
+  assert.deepStrictEqual(inHub('cleanGoals_(' + JSON.stringify(GOAL_SAMPLES) + ')'), goals);
+  assert.deepStrictEqual(inHub('cleanGoals_(' + JSON.stringify(goals) + ').map(goalKey_)'), goals.map(goalKey));
+  const limits = (types) => Object.fromEntries(Object.entries(types).map(([k, t]) => [k, [!!t.user, t.min, t.max, t.start]]));
+  assert.deepStrictEqual(limits(inHub('GOAL_TYPES')), limits(GOAL_TYPES));
+});
+
+test('goal counts only include today', async () => {
+  const { leetcodeSolved, codeforcesSolved, githubPushes, duolingoDone, ankiReviewed } = await import('../extension/lib.js');
+  const tz = 'America/Los_Angeles';
+  const day = '2026-12-23';
+  const at = (iso) => Date.parse(iso) / 1000;
+  const today = at('2026-12-23T20:00:00Z');
+  const lastNight = at('2026-12-23T07:00:00Z'); // 11 PM on the 22nd in California
+  assert.strictEqual(leetcodeSolved([
+    { titleSlug: 'two-sum', timestamp: String(today) }, { titleSlug: 'two-sum', timestamp: String(today - 60) },
+    { titleSlug: 'lru-cache', timestamp: String(today) }, { titleSlug: '3sum', timestamp: String(lastNight) }], day, tz), 2);
+  assert.strictEqual(codeforcesSolved([
+    { verdict: 'OK', creationTimeSeconds: today, problem: { contestId: 1, index: 'A' } },
+    { verdict: 'WRONG_ANSWER', creationTimeSeconds: today, problem: { contestId: 1, index: 'B' } },
+    { verdict: 'OK', creationTimeSeconds: lastNight, problem: { contestId: 1, index: 'C' } }], day, tz), 1);
+  assert.strictEqual(githubPushes([
+    { type: 'PushEvent', created_at: '2026-12-23T20:00:00Z' }, { type: 'WatchEvent', created_at: '2026-12-23T20:00:00Z' },
+    { type: 'CreateEvent', payload: { ref_type: 'branch' }, created_at: '2026-12-23T21:00:00Z' },
+    { type: 'PushEvent', created_at: '2026-12-23T07:00:00Z' }], day, tz), 2);
+  assert.strictEqual(duolingoDone({ streakData: { currentStreak: { endDate: day } } }, day), 1);
+  assert.strictEqual(duolingoDone({ streakData: { currentStreak: { endDate: '2026-12-22' } } }, day), 0);
+  assert.strictEqual(duolingoDone({ streakData: { currentStreak: null } }, day), 0);
+  assert.strictEqual(ankiReviewed([['2026-12-23', 40], ['2026-12-22', 90]], day), 40);
+  assert.strictEqual(ankiReviewed([['2026-12-22', 90]], day), 0);
+});
+
+test('the extension sends goal counts, keeps the best one, and explains problems', async () => {
+  const { cleanSettings } = await import('../extension/lib.js');
+  const { reportProjects } = await import('../extension/background.js?goals' + Date.now());
+  const now = new Date();
+  const secs = Math.floor(now.getTime() / 1000);
+  const settings = cleanSettings({ goals: [{ type: 'leetcode', user: 'me', count: 2 }, { type: 'duolingo', user: 'ghost', count: 1 }, { type: 'anki', count: 50 }, { type: 'sentmail', count: 1 }] });
+  const store = {};
+  globalThis.chrome = fakeChrome(store);
+  let solved = [{ titleSlug: 'two-sum', timestamp: String(secs) }];
+  let leetcodeUser = { username: 'me' };
+  let asked = [];
+  let sent = null;
+  globalThis.fetch = async (url, o) => {
+    if (url === 'https://hub/exec') { sent = JSON.parse(o.body); return { json: async () => ({ ok: true }) }; }
+    asked.push(new URL(url).hostname);
+    if (url.startsWith('https://leetcode.com')) return { json: async () => ({ data: { matchedUser: leetcodeUser, recentAcSubmissionList: solved } }) };
+    if (url.startsWith('https://www.duolingo.com')) return { json: async () => ({ users: [] }) };
+    throw new TypeError('Failed to fetch');
+  };
+  const run = () => reportProjects('https://hub/exec', 'k', settings, now);
+  await assert.rejects(run(), /Duolingo could not find the user ghost.*Open Anki/);
+  assert.strictEqual(sent.counts['leetcode:me'], 1, 'one bad goal does not stop the others');
+  assert.ok(!('sentmail' in sent.counts), 'the hub counts email itself');
+
+  solved = [];
+  await run().catch(() => {});
+  assert.strictEqual(sent.counts['leetcode:me'], 1, 'a count never goes down during the day');
+  solved = ['a', 'b'].map((titleSlug) => ({ titleSlug, timestamp: String(secs) }));
+  await run().catch(() => {});
+  assert.strictEqual(sent.counts['leetcode:me'], 2);
+  asked = [];
+  await run().catch(() => {});
+  assert.ok(!asked.includes('leetcode.com'), 'a goal that is met is not checked again');
+
+  store.projectProgress = undefined;
+  leetcodeUser = null;
+  await assert.rejects(run(), /LeetCode could not find the user me/);
+  chrome.permissions.allowed = false;
+  await assert.rejects(run(), /click Save to let it check your daily goals/);
+});
+
+test('a time goal is timed like a project, and only once if both track the same site', async () => {
+  const { cleanSettings, timeGoals, isWorkUrl } = await import('../extension/lib.js');
+  const goals = [{ type: 'time', name: 'Khan', url: 'khanacademy.org', count: 20 }];
+  assert.deepStrictEqual(timeGoals(cleanSettings({ goals })), [{ name: 'Khan', url: 'khanacademy.org', goal: 'time', minutes: 20 }]);
+  assert.deepStrictEqual(timeGoals(cleanSettings({ goals, projects: [{ name: 'K', url: 'https://khanacademy.org', goal: 'time', minutes: 60 }] })), []);
+  assert.ok(isWorkUrl('https://www.khanacademy.org/math', cleanSettings({ goals }), []));
 });

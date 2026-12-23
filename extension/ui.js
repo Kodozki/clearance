@@ -15,6 +15,7 @@ function demoState() {
           { kind: 'due', title: 'Essay: Is a hot dog a sandwich?', course: 'SNAX 12', at: iso(20), url: '#' },
           { kind: 'task', title: 'Send the weekly report', list: 'Work', day: '', overdue: true, at: '', url: '#' },
           { kind: 'project', title: 'Work on Squad', detail: '25 of 60 min', goal: 'time', at: '', url: '#' },
+          { kind: 'goal', title: 'Solve 2 more LeetCode problems', detail: '1 of 3 done', goal: 'leetcode', at: '', url: 'https://leetcode.com/problemset/' },
           { kind: 'quota', title: 'Send 2 more applications today', detail: '1 of 3 done', at: '', url: '' },
           { kind: 'linkedin', title: 'A pigeon is waiting for your reply', from: 'Pigeon (not real)', at: iso(-3), url: '#' },
           { kind: 'reply', title: 'Can you teach my goldfish algebra?', from: 'Goldfish owner (not real)', at: iso(-5), url: '#' },
@@ -139,8 +140,20 @@ function tagFor(item) {
   if (item.kind === 'linkedin') return { text: 'LinkedIn', cls: 'tag mail' };
   if (item.kind === 'task') return { text: item.overdue ? 'Overdue task' : 'Due today', cls: item.overdue ? 'tag urgent' : 'tag due' };
   if (item.kind === 'project') return { text: item.detail || 'Project', cls: 'tag due' };
+  if (item.kind === 'goal') return { text: item.detail || 'Daily goal', cls: 'tag due' };
   return { text: item.account === 'school' ? 'School email' : 'Email', cls: 'tag mail' };
 }
+
+const GOAL_ACTIONS = {
+  leetcode: 'Open LeetCode',
+  codeforces: 'Open Codeforces',
+  github: 'Open GitHub',
+  duolingo: 'Open Duolingo',
+  anki: 'Review them in Anki, and keep Anki open',
+  time: 'Open it. Time counts while it is the tab in front',
+  sentmail: 'New conversations you start in Gmail count, not replies',
+  gotmail: 'Counted from your Gmail',
+};
 
 function actionFor(item) {
   if (item.kind === 'due') return 'Submit it or mark it done in Canvas';
@@ -151,6 +164,7 @@ function actionFor(item) {
   if (item.kind === 'task') return 'Check it off in Google Tasks';
   if (item.kind === 'project' && item.goal === 'work') return 'Time on work sites counts, like Google Docs, Figma, GitHub or Canvas';
   if (item.kind === 'project') return item.goal === 'edit' ? 'Open it and make a change' : 'Open it. Time counts while it is the tab in front';
+  if (item.kind === 'goal') return GOAL_ACTIONS[item.goal] || 'Finish it to clear this';
   return 'Read it in Gmail';
 }
 

@@ -34,6 +34,9 @@
     .projects input[type=text] { background: var(--bg); }
     .projects input[type=number] { width: 80px; background: var(--bg); }
     .projects .remove { padding: 6px 10px; }
+    .projects .gtitle { flex: 1; font-weight: 600; color: var(--ink); }
+    .projects .hint { margin: 0; }
+    select.picker { font: inherit; width: 100%; padding: 9px 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
     .worklist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
     .worklist li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
     .worklist .site { font-family: var(--mono); font-size: 12.5px; }
@@ -119,6 +122,37 @@
     <label class="check"><input type="checkbox" id="tasks"> Block until today's Google Tasks are done</label>
     <p class="hint">Uses Google Tasks in the hub's Google account, the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks due today or earlier block until you check them off. Tasks with no date never block.</p>
 
+    <h2>Daily goals</h2>
+    <p class="hint">Block until you've done a set amount of something today. Pick from the list, or use one of the last two to make your own.</p>
+    <ul class="projects" id="goals"></ul>
+    <label for="addGoal">Add a goal</label>
+    <select id="addGoal" class="picker">
+      <option value="">Choose one…</option>
+      <optgroup label="Coding">
+        <option value="leetcode">LeetCode problems</option>
+        <option value="codeforces">Codeforces problems</option>
+        <option value="github">GitHub pushes</option>
+      </optgroup>
+      <optgroup label="Studying">
+        <option value="anki">Anki cards</option>
+        <option value="duolingo">Duolingo lesson</option>
+        <option value="time" data-name="Khan Academy" data-url="https://www.khanacademy.org">Time on Khan Academy</option>
+        <option value="time" data-name="Quizlet" data-url="https://quizlet.com">Time on Quizlet</option>
+        <option value="time" data-name="Coursera" data-url="https://www.coursera.org">Time on Coursera</option>
+        <option value="time" data-name="Overleaf" data-url="https://www.overleaf.com">Time on Overleaf</option>
+      </optgroup>
+      <optgroup label="Job search">
+        <option value="applications">Job applications</option>
+        <option value="sentmail">Networking emails</option>
+        <option value="time" data-name="Handshake" data-url="https://joinhandshake.com">Time on Handshake</option>
+      </optgroup>
+      <optgroup label="Make your own">
+        <option value="time">Time on any site</option>
+        <option value="gotmail">Emails with a phrase you pick</option>
+      </optgroup>
+    </select>
+    <p class="hint">Everything here is checked for you, so there is no box to tick. Counts start over at midnight.</p>
+
     <h2>Work time</h2>
     <label for="workMinutes">Minutes of work each day</label>
     <input type="number" id="workMinutes" min="0" max="720" step="15">
@@ -171,10 +205,7 @@
     <input type="text" id="canvasUrl" placeholder="canvas.yourschool.edu" autocomplete="off" spellcheck="false">
     <p class="hint">The address you see when you open Canvas. Blocks for anything due in the next 48 hours that you have not turned in. Leave it empty if you are not in school.</p>
 
-    <h2>Job search and LinkedIn</h2>
-    <label for="dailyApplications">Applications to send each day</label>
-    <input type="number" id="dailyApplications" min="0" max="20" step="1">
-    <p class="hint">Counted from "thanks for applying" emails in the hub's Gmail since midnight. 0 turns this off, which is right if you are not job hunting.</p>
+    <h2>LinkedIn</h2>
     <label class="check"><input type="checkbox" id="linkedin"> Block until LinkedIn messages are answered</label>
     <p class="hint">Uses your LinkedIn login in Chrome. Counts conversations from the last week where the other person wrote last. Reply, react to their message, or archive it to clear one. Sponsored messages never count.</p>
 
