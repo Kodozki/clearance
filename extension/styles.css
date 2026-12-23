@@ -87,6 +87,11 @@ a { color: var(--accent-hot); text-underline-offset: 2px; }
 .item { padding: 10px 0 11px 12px; border-bottom: 1px solid var(--line); border-left: 2px solid transparent; }
 .item:hover { border-left-color: var(--accent); background: rgba(166, 138, 232, 0.07); }
 .item-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.done:empty { display: none; }
+.done { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+.done .label { color: var(--green); font-weight: 700; }
+.done-row { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.done-count { white-space: nowrap; }
 .tag { font-weight: 700; }
 .tag.due { color: var(--amber); }
 .tag.urgent { color: var(--red); }

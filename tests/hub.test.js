@@ -991,3 +991,23 @@ test('daily goals block until each one is met', () => {
   s = JSON.parse(JSON.stringify(env.run('refresh()')));
   assert.strictEqual(s.blocked, false);
 });
+
+test('goals met today are listed as done, and finished pages count', () => {
+  const goals = [
+    { type: 'finish', name: 'Quizlet', url: 'https://quizlet.com', phrase: 'Quiz complete', count: 2 },
+    { type: 'time', name: 'Khan Academy', url: 'khanacademy.org', count: 20 },
+    { type: 'codewars', user: 'me', count: 1 },
+  ];
+  const env = makeEnv({ canvas: { courses: [], planner: [], announcements: [] }, gmail: [], settings: { goals } });
+  env.run('refresh()');
+  let s = JSON.parse(env.store.STATUS);
+  assert.deepStrictEqual(s.done, []);
+  assert.deepStrictEqual(s.items.map((i) => i.title), ['Finish 2 more on Quizlet', 'Spend time on Khan Academy', 'Solve 1 more Codewars kata']);
+  assert.strictEqual(s.items[0].url, 'https://quizlet.com');
+  const key = env.run('goalKey_(settings_().goals[0])');
+  post(env, { key: 'secret', source: 'projects', day: env.run('dayKey_(new Date())'), minutes: { 'web:khanacademy.org': 21 }, edited: {}, counts: { [key]: 2, 'sentmail': 9 } });
+  s = JSON.parse(env.store.STATUS);
+  assert.deepStrictEqual(s.items.map((i) => i.title), ['Solve 1 more Codewars kata']);
+  assert.deepStrictEqual(s.done, [{ name: 'Quizlet', done: 2, count: 2, unit: '' }, { name: 'Khan Academy', done: 21, count: 20, unit: 'min' }]);
+  assert.deepStrictEqual(Object.keys(JSON.parse(env.store.PROJECTS_REPORT).counts), [key], 'email counts only come from Gmail');
+});

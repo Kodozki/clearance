@@ -763,6 +763,8 @@ const GOAL_SAMPLES = [
   { type: 'gotmail', phrase: 'a', count: 2 },
   { type: 'constructor', count: 1 },
   { type: 'sentmail', count: 2 },
+  { type: 'finish', name: 'Quizlet', url: 'https://quizlet.com', phrase: 'Quiz  Complete', count: 2 },
+  { type: 'finish', url: 'https://quizlet.com', count: 2 },
   null,
 ];
 
@@ -777,6 +779,7 @@ test('daily goals are cleaned the same way in the extension and the hub', async 
     { type: 'time', url: 'https://www.khanacademy.org/', name: 'khanacademy.org', count: 20 },
     { type: 'gotmail', phrase: 'order confirmed', name: 'Sales', count: 2 },
     { type: 'sentmail', count: 2 },
+    { type: 'finish', url: 'https://quizlet.com', name: 'Quizlet', phrase: 'Quiz Complete', count: 2 },
   ]);
   assert.strictEqual(goalUser('https://leetcode.com/u/me_1/'), 'me_1');
   assert.strictEqual(goalUser('@me'), 'me');
@@ -864,4 +867,102 @@ test('a time goal is timed like a project, and only once if both track the same 
   assert.deepStrictEqual(timeGoals(cleanSettings({ goals })), [{ name: 'Khan', url: 'khanacademy.org', goal: 'time', minutes: 20 }]);
   assert.deepStrictEqual(timeGoals(cleanSettings({ goals, projects: [{ name: 'K', url: 'https://khanacademy.org', goal: 'time', minutes: 60 }] })), []);
   assert.ok(isWorkUrl('https://www.khanacademy.org/math', cleanSettings({ goals }), []));
+});
+
+test('HackerRank, Codewars, AtCoder and GitLab counts only include today', async () => {
+  const { hackerrankSolved, codewarsSolved, atcoderSolved, gitlabPushes } = await import('../extension/lib.js');
+  const tz = 'America/Los_Angeles';
+  const day = '2026-12-23';
+  const now = '2026-12-23T20:00:00Z';
+  const lastNight = '2026-12-23T07:00:00Z';
+  assert.strictEqual(hackerrankSolved([{ con_slug: 'master', ch_slug: 'a', created_at: now }, { con_slug: 'master', ch_slug: 'b', created_at: lastNight }], day, tz), 1);
+  assert.strictEqual(codewarsSolved([{ id: '1', completedAt: now }, { id: '2', completedAt: now }, { id: '3', completedAt: lastNight }], day, tz), 2);
+  const s = (iso) => Date.parse(iso) / 1000;
+  assert.strictEqual(atcoderSolved([{ problem_id: 'a', result: 'AC', epoch_second: s(now) }, { problem_id: 'a', result: 'AC', epoch_second: s(now) }, { problem_id: 'b', result: 'WA', epoch_second: s(now) }], day, tz), 1);
+  assert.strictEqual(gitlabPushes([{ created_at: now, push_data: { action: 'pushed' } }, { created_at: now, push_data: { action: 'removed' } }, { created_at: now, action_name: 'opened' }], day, tz), 1);
+});
+
+test('finished pages: a page counts once, reloads never do, and one shared address can count again later', async () => {
+  const { cleanSettings, goalKey } = await import('../extension/lib.js');
+  const { countFinish } = await import('../extension/background.js?finish' + Date.now());
+  const settings = cleanSettings({ goals: [{ type: 'finish', name: 'Quizlet', url: 'quizlet.com', phrase: 'Quiz complete', count: 3 }] });
+  const key = goalKey(settings.goals[0]);
+  const store = { settings };
+  globalThis.chrome = fakeChrome(store);
+  const t = Date.parse('2026-12-23T20:00:00Z');
+  const see = (url, min, reopened) => countFinish({ key, url, reopened: !!reopened }, new Date(t + min * 60000));
+  assert.strictEqual(await see('https://quizlet.com/1/done', 0), true);
+  assert.strictEqual(await see('https://quizlet.com/1/done', 1), false, 'too soon');
+  assert.strictEqual(await see('https://quizlet.com/1/done', 9, true), false, 'a reload');
+  assert.strictEqual(await see('https://quizlet.com/1/done', 9), true);
+  assert.strictEqual(await see('https://evil.com/quizlet.com', 9), false, 'other sites never count');
+  assert.strictEqual(await countFinish({ key: 'finish:web:x.com:hi', url: 'https://quizlet.com/' }, new Date(t)), false, 'not one of your goals');
+  assert.deepStrictEqual(await Promise.all([see('https://quizlet.com/2', 10), see('https://quizlet.com/3', 10)]), [true, true], 'two at once both count');
+  assert.strictEqual(store.projectProgress.counts[key], 4);
+  await see('https://quizlet.com/2', 60 * 24);
+  assert.strictEqual(store.projectProgress.counts[key], 1, 'starts over the next day');
+});
+
+test('finished pages: a count that lands while sites are being checked is kept', async () => {
+  const { cleanSettings, goalKey } = await import('../extension/lib.js');
+  const { countFinish, reportProjects } = await import('../extension/background.js?finish2' + Date.now());
+  const settings = cleanSettings({ goals: [{ type: 'finish', url: 'quizlet.com', phrase: 'Quiz complete', count: 3 }, { type: 'codewars', user: 'me', count: 1 }] });
+  const key = goalKey(settings.goals[0]);
+  const store = { settings };
+  globalThis.chrome = fakeChrome(store);
+  let sent;
+  globalThis.fetch = async (url, o) => {
+    if (url === 'https://hub/exec') { sent = JSON.parse(o.body); return { json: async () => ({ ok: true }) }; }
+    await countFinish({ key, url: 'https://quizlet.com/1' });
+    return { json: async () => ({ data: [] }) };
+  };
+  await reportProjects('https://hub/exec', 'k', settings);
+  assert.strictEqual(sent.counts[key], 1);
+  assert.strictEqual(store.projectProgress.finished.length, 1);
+});
+
+test('finished pages: the script is only on sites you picked and allowed', async () => {
+  const { watchFinishPages } = await import('../extension/background.js?finish3' + Date.now());
+  const store = { settings: { goals: [{ type: 'finish', url: 'quizlet.com', phrase: 'Quiz complete', count: 1 }, { type: 'time', url: 'khanacademy.org', count: 30 }] } };
+  globalThis.chrome = fakeChrome(store);
+  let registered = [];
+  const injected = [];
+  chrome.scripting = {
+    getRegisteredContentScripts: async () => registered,
+    unregisterContentScripts: async () => { registered = []; },
+    registerContentScripts: async (list) => { registered = list; },
+    executeScript: async (o) => injected.push(o.target.tabId),
+  };
+  chrome.tabs = { query: async () => [{ id: 7 }] };
+  await watchFinishPages();
+  assert.deepStrictEqual(registered[0].matches, ['https://quizlet.com/*', 'https://*.quizlet.com/*']);
+  assert.deepStrictEqual(injected, [7]);
+  chrome.permissions.allowed = false;
+  await watchFinishPages();
+  assert.deepStrictEqual(registered, []);
+  chrome.permissions.allowed = true;
+  store.settings = {};
+  await watchFinishPages();
+  assert.deepStrictEqual(registered, []);
+});
+
+test('suggests the line that means you finished', async () => {
+  const { finishPhrases } = await import('../extension/lib.js');
+  const lines = [{ text: 'Quizlet', heading: true }, { text: 'Biology 101', heading: true }, { text: 'Your score 8/10' }, { text: 'Quiz complete!', heading: true }, { text: 'quiz complete!' }, { text: 'Home' }];
+  assert.strictEqual(finishPhrases(lines, '')[0], 'Quiz complete!');
+  assert.strictEqual(finishPhrases(lines, '').filter((t) => /quiz complete/i.test(t)).length, 1);
+  assert.strictEqual(finishPhrases(lines, ' Great  "work" ')[0], 'Great work');
+  assert.deepStrictEqual(finishPhrases([], ''), []);
+});
+
+test('an older hub that drops a goal is reported and does not erase it', async () => {
+  const { cleanSettings } = await import('../extension/lib.js');
+  const { syncSettings } = await import('../extension/background.js?oldhub' + Date.now());
+  const settings = cleanSettings({ goals: [{ type: 'finish', url: 'quizlet.com', phrase: 'Quiz complete', count: 1 }] });
+  const store = { settings };
+  globalThis.chrome = fakeChrome(store);
+  globalThis.fetch = async () => ({ json: async () => ({ ok: true, settings: { goals: [] } }) });
+  await assert.rejects(syncSettings('https://hub/exec', 'k', settings, true), /hub is older/);
+  assert.strictEqual(store.settingsSynced, undefined);
+  assert.strictEqual(store.settings.goals.length, 1);
 });

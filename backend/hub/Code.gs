@@ -78,9 +78,14 @@ const DEFAULT_SETTINGS = {
 const GOAL_TYPES = {
   leetcode: { user: true, min: 1, max: 20, start: 3, url: 'https://leetcode.com/problemset/' },
   codeforces: { user: true, min: 1, max: 20, start: 2, url: 'https://codeforces.com/problemset' },
+  hackerrank: { user: true, min: 1, max: 20, start: 2, url: 'https://www.hackerrank.com/dashboard' },
+  codewars: { user: true, min: 1, max: 20, start: 2, url: 'https://www.codewars.com/dashboard' },
+  atcoder: { user: true, min: 1, max: 20, start: 2, url: 'https://atcoder.jp/' },
+  gitlab: { user: true, min: 1, max: 20, start: 1, url: 'https://gitlab.com/' },
   github: { user: true, min: 1, max: 20, start: 1, url: 'https://github.com/' },
   anki: { min: 1, max: 2000, start: 50 },
   duolingo: { user: true, min: 1, max: 1, start: 1, url: 'https://www.duolingo.com/learn' },
+  finish: { min: 1, max: 50, start: 1 },
   time: { min: 5, max: 600, start: 30 },
   sentmail: { min: 1, max: 20, start: 2, mail: true },
   gotmail: { min: 1, max: 20, start: 1, mail: true },
@@ -250,6 +255,7 @@ function cleanProjects_(raw) {
 function goalKey_(goal) {
   if (goal.type === 'time') return parseProject_(goal.url).key;
   if (goal.type === 'gotmail') return 'gotmail:' + goal.phrase.toLowerCase();
+  if (goal.type === 'finish') return 'finish:' + parseProject_(goal.url).key.slice(0, 100) + ':' + goal.phrase.toLowerCase();
   return goal.type + (goal.user ? ':' + goal.user.toLowerCase() : '');
 }
 
@@ -267,15 +273,17 @@ function cleanGoals_(raw) {
       if (!/^[A-Za-z0-9._-]{1,40}$/.test(String(r.user || ''))) continue;
       goal.user = String(r.user);
     }
-    if (r.type === 'time') {
+    if (r.type === 'time' || r.type === 'finish') {
       const p = parseProject_(r.url);
       if (!p) continue;
       goal.url = String(r.url).trim().slice(0, 300);
       goal.name = String(r.name || '').trim().slice(0, 40) || p.host || p.id;
     }
-    if (r.type === 'gotmail') {
+    if (r.type === 'gotmail' || r.type === 'finish') {
       goal.phrase = String(r.phrase || '').replace(/["\\\s]+/g, ' ').trim().slice(0, 80);
       if (goal.phrase.length < 3) continue;
+    }
+    if (r.type === 'gotmail') {
       goal.name = String(r.name || '').trim().slice(0, 40) || goal.phrase.slice(0, 40);
     }
     const n = Number(r.count);
@@ -309,21 +317,41 @@ function countMailGoals_(now, s) {
   return counts;
 }
 
-/** One item per daily goal that is not met yet. */
-function goalItems_(props, now, s, mailGoals) {
+/** How much of each daily goal is done today, as [{ goal, done }]. */
+function goalProgress_(props, now, s, mailGoals) {
   const day = dayKey_(now, s);
   const report = readJson_(props, 'PROJECTS_REPORT');
   const today = report && report.day === day ? report : {};
   const mail = mailGoals && mailGoals.day === day ? mailGoals.counts : {};
-  const items = [];
-  s.goals.forEach(function (goal) {
-    const key = goalKey_(goal);
+  return s.goals.map(function (goal) {
     const from = GOAL_TYPES[goal.type].mail ? mail : goal.type === 'time' ? today.minutes : today.counts;
-    const done = (from && from[key]) || 0;
+    return { goal: goal, done: (from && from[goalKey_(goal)]) || 0 };
+  });
+}
+
+/** Goals met today, for the "done today" list. Job applications is one of them. */
+function doneGoals_(progress, applied, s) {
+  const names = {
+    leetcode: 'LeetCode', codeforces: 'Codeforces', hackerrank: 'HackerRank', codewars: 'Codewars', atcoder: 'AtCoder',
+    github: 'GitHub pushes', gitlab: 'GitLab pushes', anki: 'Anki cards', duolingo: 'Duolingo', sentmail: 'New emails sent',
+  };
+  const out = progress
+    .filter(function (p) { return p.done >= p.goal.count; })
+    .map(function (p) { return { name: p.goal.name || names[p.goal.type], done: p.done, count: p.goal.count, unit: p.goal.type === 'time' ? 'min' : '' }; });
+  if (s.dailyApplications > 0 && applied >= s.dailyApplications) out.push({ name: 'Applications', done: applied, count: s.dailyApplications, unit: '' });
+  return out;
+}
+
+/** One item per daily goal that is not met yet. */
+function goalItems_(progress) {
+  const items = [];
+  progress.forEach(function (p) {
+    const goal = p.goal;
+    const done = p.done;
     const left = goal.count - done;
     if (left <= 0) return;
     let url = GOAL_TYPES[goal.type].url || '';
-    if (goal.type === 'time') url = /^https:\/\//.test(goal.url) ? goal.url : 'https://' + goal.url.replace(/^http:\/\//, '');
+    if (goal.url) url = /^https:\/\//.test(goal.url) ? goal.url : 'https://' + goal.url.replace(/^http:\/\//, '');
     items.push({
       source: 'goals',
       kind: 'goal',
@@ -341,6 +369,11 @@ function goalTitle_(goal, left) {
   const some = function (one) { return left + ' more ' + one + (left === 1 ? '' : 's'); };
   if (goal.type === 'leetcode') return 'Solve ' + some('LeetCode problem');
   if (goal.type === 'codeforces') return 'Solve ' + some('Codeforces problem');
+  if (goal.type === 'hackerrank') return 'Solve ' + some('HackerRank challenge');
+  if (goal.type === 'codewars') return 'Solve ' + left + ' more Codewars kata';
+  if (goal.type === 'atcoder') return 'Solve ' + some('AtCoder problem');
+  if (goal.type === 'gitlab') return 'Push to GitLab ' + (goal.count === 1 ? 'today' : some('time'));
+  if (goal.type === 'finish') return 'Finish ' + left + ' more on ' + goal.name;
   if (goal.type === 'github') return 'Push to GitHub ' + (goal.count === 1 ? 'today' : some('time'));
   if (goal.type === 'anki') return 'Review ' + some('Anki card');
   if (goal.type === 'duolingo') return "Do today's Duolingo lesson";
@@ -364,7 +397,8 @@ function cleanProjectsReport_(body, now) {
   const counts = {};
   Object.keys(body.counts || {}).slice(0, 20).forEach(function (k) {
     const n = Number(body.counts[k]);
-    if (k.length <= 60 && /^(leetcode|codeforces|github|anki|duolingo)(:|$)/.test(k) && Number.isInteger(n) && n >= 0 && n <= 100000) counts[k] = n;
+    const type = GOAL_TYPES[k.split(':')[0]];
+    if (k.length <= 200 && type && !type.mail && Number.isInteger(n) && n >= 0 && n <= 100000) counts[k] = n;
   });
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day || '')) ? body.day : '';
   const work = Number(body.work);
@@ -692,10 +726,12 @@ function compose_(props, now) {
   const linkedin = s.linkedin ? readLinkedinReport_(props, now, errors) : [];
   const tasks = s.tasks ? personal.tasks || [] : [];
   const projects = projectItems_(props, now, s, errors);
-  const goals = goalItems_(props, now, s, personal.mailGoals);
+  const goalsToday = goalProgress_(props, now, s, personal.mailGoals);
+  const goals = goalItems_(goalsToday);
   const replies = s.replies ? (readJson_(props, 'REPLIES_REPORT') || {}).items || [] : [];
   const status = buildStatus_(due.concat(tasks, projects, goals, quota, linkedin, replies, ann, personal.items || [], school), now.toISOString(), errors);
   status.applied = { count: appliedToday_(personal.applied, now, s), goal: s.dailyApplications };
+  status.done = doneGoals_(goalsToday, status.applied.count, s);
   const tally = readJson_(props, 'APPLIED_TOTAL');
   if (tally) {
     status.applied.total = (tally.before || 0) + (tally.count || 0);

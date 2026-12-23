@@ -1,5 +1,5 @@
-import { clockLabel, breakInfo } from './lib.js';
-import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, openOptions, startTestBlock, isTesting, startBreak, endBreak, timeLabel } from './ui.js';
+import { clockLabel, breakInfo, finishPhrases } from './lib.js';
+import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, renderDone, openOptions, startTestBlock, isTesting, startBreak, endBreak, timeLabel } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,6 +25,7 @@ function render(state) {
   }
   renderStreak($('streak'), state.configured ? (state.status || {}).streak : null);
   renderApplied($('applied'), state.configured ? (state.status || {}).applied : null);
+  renderDone($('done'), state.configured && state.status ? state.status.done : null);
   const rest = breakInfo(state);
   if (rest.on) {
     pill.className = 'pill clear';
@@ -64,6 +65,36 @@ $('check').addEventListener('click', async () => {
 });
 $('break').addEventListener('click', async () => render(await ($('break').dataset.on ? endBreak() : startBreak())));
 $('settings').addEventListener('click', openOptions);
+
+/** Runs in the page: the short lines you can see on it, and any text you highlighted. */
+function readPage() {
+  const heading = 'h1,h2,h3,h4,[role=heading],[role=alert],[role=status]';
+  const lines = [];
+  for (const node of document.querySelectorAll(heading + ',p,span,strong,b,div,li,td')) {
+    if (lines.length >= 400) break;
+    if (node.querySelector('p,div,li,h1,h2,h3,h4') || !node.checkVisibility()) continue;
+    const text = (node.innerText || '').trim();
+    if (text && text.length <= 60) lines.push({ text, heading: node.matches(heading) });
+  }
+  return { lines, selected: String(getSelection()).trim() };
+}
+
+// Learns what "done" looks like on a site. The page is only read on this
+// click. Settings then opens with the goal filled in, ready to save.
+$('teach').addEventListener('click', async () => {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !/^https?:/.test(tab.url || '')) throw new Error('not a website');
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readPage });
+    const host = new URL(tab.url).hostname.replace(/^www\./, '');
+    await chrome.storage.local.set({ goalDraft: { host, phrases: finishPhrases(result.lines, result.selected), at: Date.now() } });
+    openOptions();
+    window.close();
+  } catch (err) {
+    $('error').textContent = 'Open the page a website shows when you finish something, then click this.';
+    $('error').classList.remove('hidden');
+  }
+});
 $('test').addEventListener('click', async () => render(await startTestBlock()));
 
 getState().then(render);

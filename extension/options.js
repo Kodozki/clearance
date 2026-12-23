@@ -32,6 +32,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('workSites').value = s.workSites.join(', ');
   $('notWorkSites').value = s.notWorkSites.join(', ');
   renderWorkToday(projectProgress);
+  showDraft();
 });
 
 /* ---------- work time ---------- */
@@ -76,6 +77,11 @@ const GOAL_HINTS = {
   github: "Pushes to any public repo. Private ones count too if you add a GitHub token under Projects. GitHub can take a few minutes to list a push.",
   anki: 'Needs Anki on this computer with the free AnkiConnect add-on (code 2055492159). Keep Anki open while you review.',
   duolingo: 'Done once your streak includes today.',
+  hackerrank: 'Different challenges solved today, read from your public profile.',
+  codewars: 'Different kata completed today, read from your public profile.',
+  atcoder: 'Different problems accepted today, read from AtCoder Problems (kenkoooo.com). It can take a few minutes to list one, and it shows 0 if the username is wrong.',
+  gitlab: 'Pushes to any public project on gitlab.com.',
+  finish: 'Counts once each time the site shows these words, like Quiz complete or Application submitted. Pick words that only show up when you are done. Reloading the page does not count again.',
   time: 'Counts while the site is the tab in front and you are active.',
   sentmail: "New conversations you start from the hub's Gmail. Replies and emails to yourself do not count.",
   gotmail: "Emails that arrive in the hub's Gmail today with this phrase in them, like a receipt or a confirmation.",
@@ -92,6 +98,7 @@ function addGoalRow(goal) {
     <input type="text" class="guser" autocomplete="off" spellcheck="false" aria-label="Username">
     <input type="text" class="gurl" placeholder="Site address, like khanacademy.org" spellcheck="false" aria-label="Site address">
     <input type="text" class="gphrase" placeholder="Phrase to look for, like order confirmed" maxlength="80" aria-label="Phrase">
+    <div class="gpicks hidden"></div>
     <div class="goalrow"><input type="number" class="gcount" step="1" aria-label="How many"><span class="gunit"></span></div>
     <p class="hint"></p>`;
   const q = (c) => li.querySelector(c);
@@ -106,17 +113,44 @@ function addGoalRow(goal) {
   q('.gcount').max = String(type.max);
   q('.gunit').textContent = type.unit;
   q('.hint').textContent = GOAL_HINTS[goal.type];
-  const own = goal.type === 'time' || goal.type === 'gotmail';
+  if (goal.type === 'finish') q('.gphrase').placeholder = 'Words it shows when you are done, like Quiz complete';
+  const site = goal.type === 'time' || goal.type === 'finish';
+  const own = site || goal.type === 'gotmail';
   q('.gname').classList.toggle('hidden', !own);
   q('.guser').classList.toggle('hidden', !type.user);
-  q('.gurl').classList.toggle('hidden', goal.type !== 'time');
-  q('.gphrase').classList.toggle('hidden', goal.type !== 'gotmail');
+  q('.gurl').classList.toggle('hidden', !site);
+  q('.gphrase').classList.toggle('hidden', goal.type !== 'gotmail' && goal.type !== 'finish');
   q('.goalrow').classList.toggle('hidden', type.max === 1);
   q('.remove').addEventListener('click', () => { li.remove(); updateGoalPicker(); });
   $('goals').append(li);
   updateGoalPicker();
   return li;
 }
+
+/** Opened from "Count this page" in the popup: a filled-in goal, with other lines from the page to choose from. */
+async function showDraft() {
+  const { goalDraft: draft } = await chrome.storage.local.get(['goalDraft']);
+  if (!draft) return;
+  await chrome.storage.local.remove('goalDraft');
+  if (Date.now() - draft.at > 10 * 60000) return;
+  if ($('addGoal').disabled) return show('You already have ' + MAX_GOALS + ' daily goals. Remove one first.', false);
+  const li = addGoalRow({ type: 'finish', name: draft.host, url: draft.host, phrase: draft.phrases[0] || '' });
+  li.classList.add('new');
+  const picks = li.querySelector('.gpicks');
+  if (draft.phrases.length > 1) {
+    picks.classList.remove('hidden');
+    for (const text of draft.phrases) {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.addEventListener('click', () => { li.querySelector('.gphrase').value = text; });
+      picks.append(b);
+    }
+  }
+  li.scrollIntoView({ block: 'center' });
+  li.querySelector('.gphrase').focus({ preventScroll: true });
+}
+// Settings may already be open in a tab when the popup sends a draft.
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.goalDraft && c.goalDraft.newValue) showDraft(); });
 
 /** Hides the picker when the list is full, and stops a second row for goals that can only be added once. */
 function updateGoalPicker() {
@@ -155,15 +189,15 @@ function readGoals() {
       goal.user = goalUser(v('.guser'));
       if (!goal.user) return { error: 'Add your ' + type.label.split(' ')[0] + ' username.' };
     }
-    if (kind === 'time') {
+    if (kind === 'time' || kind === 'finish') {
       goal.url = v('.gurl');
       goal.name = v('.gname');
-      if (!parseProject(goal.url)) return { error: 'The site for ' + (goal.name || 'your time goal') + ' does not look right. Try something like khanacademy.org.' };
+      if (!parseProject(goal.url)) return { error: 'The site for ' + (goal.name || 'one of your goals') + ' does not look right. Try something like khanacademy.org.' };
     }
-    if (kind === 'gotmail') {
+    if (kind === 'gotmail' || kind === 'finish') {
       goal.phrase = v('.gphrase');
       goal.name = v('.gname');
-      if (goal.phrase.replace(/["\\\s]+/g, ' ').trim().length < 3) return { error: 'Add the phrase to look for in your emails.' };
+      if (goal.phrase.replace(/["\\\s]+/g, ' ').trim().length < 3) return { error: kind === 'finish' ? 'Add the words the site shows when you are done.' : 'Add the phrase to look for in your emails.' };
     }
     if (seen.has(goalKey(goal))) return { error: 'You have the same goal twice: ' + (goal.name || type.label) + '.' };
     seen.add(goalKey(goal));
@@ -502,7 +536,7 @@ $('save').addEventListener('click', async () => {
   if (canvasUrl) origins.push(canvasUrl + '/*');
   projects.filter((p) => p.goal === 'time').forEach((p) => origins.push(...projectOrigins(p)));
   for (const g of goals) {
-    if (g.type === 'time') origins.push(...projectOrigins(g));
+    if (g.type === 'time' || g.type === 'finish') origins.push(...projectOrigins(g));
     else if (GOAL_TYPES[g.type].origin) origins.push(GOAL_TYPES[g.type].origin);
   }
   // Work time has to see which site is in front, whatever it is.

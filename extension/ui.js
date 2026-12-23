@@ -26,7 +26,7 @@ function demoState() {
     configured: true,
     breakTime: mode === 'break' ? { day: '', until: now + 24 * 60000 } : undefined,
     testUntil: mode === 'test' ? now + 60000 : undefined,
-    status: { blocked: items.length > 0, items, applied: { count: 1, goal: 3, total: 27, since: '2026-12-01' }, streak: { current: mode === 'clear' ? 5 : 4, best: 9, doneToday: mode === 'clear' }, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
+    status: { blocked: items.length > 0, items, applied: { count: 1, goal: 3, total: 27, since: '2026-12-01' }, done: [{ name: 'LeetCode', done: 3, count: 3, unit: '' }, { name: 'Khan Academy', done: 32, count: 30, unit: 'min' }], streak: { current: mode === 'clear' ? 5 : 4, best: 9, doneToday: mode === 'clear' }, checkedAt: new Date(now - 4 * 60000).toISOString(), errors: [] },
     lastOkAt: now - 4 * 60000,
     lastError: null,
   };
@@ -104,6 +104,18 @@ export function renderApplied(node, applied) {
   node.append(el('span', 'label', t.label), document.createTextNode(' ' + t.note));
 }
 
+/** Lists the daily goals you already met today. Empty when there are none. */
+export function renderDone(node, done) {
+  node.replaceChildren();
+  if (!Array.isArray(done) || !done.length) return;
+  node.append(el('span', 'label', 'Done today'));
+  done.forEach((g) => {
+    const row = el('div', 'done-row');
+    row.append(el('span', '', '\u2713 ' + g.name), el('span', 'done-count', g.done + ' of ' + g.count + (g.unit ? ' ' + g.unit : '')));
+    node.append(row);
+  });
+}
+
 /** Fills a streak line: label in caps, then the sentence. Empty when there is nothing to show. */
 export function renderStreak(node, streak) {
   const t = streakText(streak);
@@ -147,6 +159,11 @@ function tagFor(item) {
 const GOAL_ACTIONS = {
   leetcode: 'Open LeetCode',
   codeforces: 'Open Codeforces',
+  hackerrank: 'Open HackerRank',
+  codewars: 'Open Codewars',
+  atcoder: 'Open AtCoder',
+  gitlab: 'Open GitLab',
+  finish: 'Open it. It counts when the page says you are done',
   github: 'Open GitHub',
   duolingo: 'Open Duolingo',
   anki: 'Review them in Anki, and keep Anki open',

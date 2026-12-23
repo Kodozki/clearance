@@ -1,6 +1,10 @@
 # Clearance
 
-Clearance blocks the sites you pick (YouTube, X and Instagram to start) until you've actually done your work, then unblocks them. It checks your Google Tasks, your projects, your school or work email, Canvas, your LinkedIn replies and daily goals you pick, like 3 LeetCode problems or 3 job applications, on its own, so there's no box to tick to get around it. Students and people with jobs can both use it: turn on only what fits you. It works in Chrome on a laptop and on an iPhone, and it's free to run.
+**A Chrome extension that blocks distracting sites until your work is actually done.**
+
+Pick the sites that distract you (YouTube, X and Instagram to start) and what has to be finished first. Clearance checks it for you, so there's no box to tick to get around it: Canvas, Google Tasks, email, LinkedIn replies, projects, and daily goals like 3 LeetCode problems or 3 job applications. When it's all done, the sites open again.
+
+It runs in Chrome on your computer, and it's free. Students and people with jobs can both use it: turn on only what fits you. There's also an optional iPhone Shortcut for blocking the apps on your phone, but Chrome is where it does its work.
 
 ![Blocked page](docs/blocked.jpg)
 
@@ -17,7 +21,8 @@ You choose which of these to turn on in the extension's settings.
 - **Email:** an unread email from the last 3 days from one domain, like your school (`yourschool.edu`) or your company (`yourcompany.com`). Promotions, social tabs, noreply addresses and any senders you list are skipped.
 - **Replies you owe:** a conversation from the last 7 days in the hub's Gmail where someone you've emailed before wrote last. Reply, or archive it if it needs no answer. Opening it isn't enough, since they're still waiting. People you've never written to don't count.
 - **Daily goals:** up to 8 things you want to do every day, each with its own number. All of them are checked, not ticked off:
-  - LeetCode or Codeforces problems solved, GitHub pushes and a Duolingo lesson, read from your public profile
+  - LeetCode, Codeforces, HackerRank, Codewars or AtCoder problems solved, GitHub or GitLab pushes, and a Duolingo lesson, read from your public profile
+  - Finishing something on any other site. Clearance watches for the words the site shows when you're done, like "Quiz complete" or "Application submitted", and counts it on its own.
   - Anki cards reviewed, read from Anki on the same computer through the free AnkiConnect add-on
   - Minutes on a site, with Khan Academy, Quizlet, Coursera, Overleaf and Handshake ready to pick, or any site you type
   - New emails you send, for networking. Replies don't count.
@@ -26,6 +31,8 @@ You choose which of these to turn on in the extension's settings.
 - **LinkedIn:** a conversation from the last 7 days where the other person sent the last message. Reply, react to their message, or archive it if it needs no answer. Sponsored messages never count.
 
 If nothing you turned on needs attention, the sites are open.
+
+**Done today:** daily goals you've met are listed in the popup and on the blocked page, so you can see that they counted.
 
 **Streak:** each day you clear your whole list counts toward a streak, shown in the popup, on the blocked page and in the iPhone notification. Free time doesn't count, and missing a day starts it over.
 
@@ -49,7 +56,7 @@ You can also pick a **free time**, like 10 PM. From then until 6 AM nothing bloc
 - **Hub** (`backend/hub`): a Google Apps Script web app that runs in your own Google account. Every 10 minutes it checks your Gmail, merges in what the extension and school reporter sent, and saves one answer: blocked or clear. If a source fails, it keeps that source's last answer instead of unblocking.
 - **Chrome extension** (`extension`): reads Canvas and LinkedIn through your normal logins, counts minutes on your project tabs, checks Figma and GitHub for your edits, sends what it found to the hub, and turns a redirect rule on or off. Only full pages on your blocked sites are blocked, so YouTube videos embedded in Canvas still play. Losing Wi-Fi doesn't unblock anything.
 - **School reporter** (`backend/school`, optional): for people whose school email is a separate Google account. Every 5 minutes it sends your unread school mail to the hub.
-- **iPhone Shortcut** (`phone/Clearance Check.shortcut`): runs when you open the YouTube, X or Instagram app, asks the hub, and sends you back to the Home Screen with the reason if you're blocked.
+- **iPhone Shortcut** (`phone/Clearance Check.shortcut`, optional): runs when you open the YouTube, X or Instagram app, asks the hub, and sends you back to the Home Screen with the reason if you're blocked.
 
 Your data stays in your own Google account. The scripts use read-only scopes: Gmail (only subject lines and senders), Tasks, and Drive file details (only when a Google Doc was last changed and by whom, never what's in it). Every request to the hub needs your API key, so the web app link by itself shows nothing.
 
@@ -82,6 +89,7 @@ Fill in what you want checked, then click **Save and test**:
    - **Canvas address** (students): what you see in the address bar on Canvas, like `canvas.yourschool.edu`.
    - **Senders to ignore:** mass mail that shouldn't block.
    - **Daily goals:** choose one from the list and set the number. Chrome asks once for permission to read each site you add. While the job applications goal is on, the popup and blocked page also show how many applications you have sent in total, starting from the week before you turned it on. LeetCode and Duolingo have no official way to read this, so those two could stop working if the sites change.
+     - **A site that isn't listed:** finish something there once, and on the page it shows afterward, click the Clearance icon and then **Count this page**. Settings opens with the goal filled in. Check the words, set the number and save. From then on it counts by itself. It only runs on sites you add this way, and the page's text never leaves your browser. Opening an old results page can count too, so pick words that only show up when you're done.
    - **Block until LinkedIn messages are answered:** tick it to turn it on.
 If you entered a Canvas address, Chrome asks to let Clearance read it. Click **Allow**.
 

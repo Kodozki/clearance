@@ -508,9 +508,14 @@ export const MAX_GOALS = 8;
 export const GOAL_TYPES = {
   leetcode: { label: 'LeetCode problems solved', unit: 'problems a day', user: true, min: 1, max: 20, start: 3, origin: 'https://leetcode.com/*' },
   codeforces: { label: 'Codeforces problems solved', unit: 'problems a day', user: true, min: 1, max: 20, start: 2, origin: 'https://codeforces.com/*' },
+  hackerrank: { label: 'HackerRank challenges solved', unit: 'challenges a day', user: true, min: 1, max: 20, start: 2, origin: 'https://www.hackerrank.com/*' },
+  codewars: { label: 'Codewars kata solved', unit: 'kata a day', user: true, min: 1, max: 20, start: 2, origin: 'https://www.codewars.com/*' },
+  atcoder: { label: 'AtCoder problems solved', unit: 'problems a day', user: true, min: 1, max: 20, start: 2, origin: 'https://kenkoooo.com/*' },
+  gitlab: { label: 'GitLab pushes', unit: 'pushes a day', user: true, min: 1, max: 20, start: 1, origin: 'https://gitlab.com/*' },
   github: { label: 'GitHub pushes', unit: 'pushes a day', user: true, min: 1, max: 20, start: 1, origin: 'https://api.github.com/*' },
   anki: { label: 'Anki cards reviewed', unit: 'cards a day', min: 1, max: 2000, start: 50, origin: 'http://127.0.0.1/*' },
   duolingo: { label: 'Duolingo lesson', unit: 'a day', user: true, min: 1, max: 1, start: 1, origin: 'https://www.duolingo.com/*' },
+  finish: { label: 'Finish something on a site', unit: 'times a day', min: 1, max: 50, start: 1 },
   time: { label: 'Time on a site', unit: 'minutes a day', min: 5, max: 600, start: 30 },
   sentmail: { label: 'New emails you send', unit: 'emails a day', min: 1, max: 20, start: 2 },
   gotmail: { label: 'Emails you get with a phrase', unit: 'emails a day', min: 1, max: 20, start: 1 },
@@ -526,6 +531,7 @@ export function goalUser(value) {
 export function goalKey(goal) {
   if (goal.type === 'time') return parseProject(goal.url).key;
   if (goal.type === 'gotmail') return 'gotmail:' + goal.phrase.toLowerCase();
+  if (goal.type === 'finish') return 'finish:' + parseProject(goal.url).key.slice(0, 100) + ':' + goal.phrase.toLowerCase();
   return goal.type + (goal.user ? ':' + goal.user.toLowerCase() : '');
 }
 
@@ -542,15 +548,17 @@ export function cleanGoals(raw) {
       goal.user = goalUser(r.user);
       if (!goal.user) continue;
     }
-    if (r.type === 'time') {
+    if (r.type === 'time' || r.type === 'finish') {
       const p = parseProject(r.url);
       if (!p) continue;
       goal.url = String(r.url).trim().slice(0, 300);
       goal.name = String(r.name || '').trim().slice(0, 40) || p.host || p.label;
     }
-    if (r.type === 'gotmail') {
+    if (r.type === 'gotmail' || r.type === 'finish') {
       goal.phrase = String(r.phrase || '').replace(/["\\\s]+/g, ' ').trim().slice(0, 80);
       if (goal.phrase.length < 3) continue;
+    }
+    if (r.type === 'gotmail') {
       goal.name = String(r.name || '').trim().slice(0, 40) || goal.phrase.slice(0, 40);
     }
     const n = Number(r.count);
@@ -582,6 +590,71 @@ export function codeforcesSolved(list, day, timeZone) {
   return new Set((list || [])
     .filter((x) => x && x.verdict === 'OK' && x.problem && dayIn(new Date(x.creationTimeSeconds * 1000), timeZone) === day)
     .map((x) => (x.problem.contestId || x.problem.problemsetName) + ':' + x.problem.index)).size;
+}
+
+/** Different challenges solved today, from HackerRank's recent list. */
+export function hackerrankSolved(list, day, timeZone) {
+  return new Set((list || []).filter((x) => x && dayIn(new Date(x.created_at), timeZone) === day).map((x) => x.con_slug + '/' + x.ch_slug)).size;
+}
+
+/** Kata solved today, from Codewars' list of completed ones, newest first. */
+export function codewarsSolved(list, day, timeZone) {
+  return new Set((list || []).filter((x) => x && dayIn(new Date(x.completedAt), timeZone) === day).map((x) => x.id)).size;
+}
+
+/** Different problems accepted today, from an AtCoder submission list. */
+export function atcoderSolved(list, day, timeZone) {
+  return new Set((list || []).filter((x) => x && x.result === 'AC' && dayIn(new Date(x.epoch_second * 1000), timeZone) === day).map((x) => x.problem_id)).size;
+}
+
+/** Pushes today, from a GitLab user's events. Deleting a branch is listed as a push too, and does not count. */
+export function gitlabPushes(events, day, timeZone) {
+  return (events || []).filter((e) => e && e.push_data && e.push_data.action !== 'removed' && dayIn(new Date(e.created_at), timeZone) === day).length;
+}
+
+/* ---------- "finish something" goals: the words a site shows when you are done ---------- */
+
+const AGAIN_MS = 3 * 60000;
+
+/** The finish goals that watch this address, as the page script needs them. */
+export function finishGoalsFor(url, settings) {
+  return (settings.goals || [])
+    .filter((g) => g.type === 'finish' && tabMatchesProject(url, g))
+    .map((g) => ({ key: goalKey(g), phrase: g.phrase }));
+}
+
+/**
+ * Whether seeing the words should count. A page not counted yet today does.
+ * The same address counts again only if it was not just reopened and a few
+ * minutes went by, since many sites reuse one "all done" address.
+ */
+export function finishCounts(seen, key, msg, now = Date.now()) {
+  const last = (seen || []).filter((s) => s.key === key && s.url === msg.url).pop();
+  if (!last) return true;
+  return !msg.reopened && now - last.at >= AGAIN_MS;
+}
+
+const DONE_WORDS = /\b(complete|completed|finished|submitted|submission|success|successful|successfully|congrats|congratulations|passed|accepted|well done|great (job|work)|nice work|good job|all done|you did it|results?|your score|thank you|thanks for|mastered|correct)\b/i;
+
+/**
+ * Short lines from a page that look like a "you finished" message, best
+ * first. lines is [{ text, heading }] in page order; selected is any text you
+ * highlighted, which always comes first.
+ */
+export function finishPhrases(lines, selected, limit = 5) {
+  const clean = (t) => String(t || '').replace(/["\\\s]+/g, ' ').trim();
+  const best = new Map();
+  (lines || []).forEach((line, i) => {
+    const text = clean(line && line.text);
+    if (text.length < 4 || text.length > 60) return;
+    // A score like "8/10" changes every time, so it would only match once.
+    const score = (DONE_WORDS.test(text) ? 10 : 0) + (line.heading ? 3 : 0) - (/\d/.test(text) ? 6 : 0) - i / 1000;
+    const key = text.toLowerCase();
+    if (score > 0 && (!best.has(key) || best.get(key).score < score)) best.set(key, { text, score });
+  });
+  const picked = clean(selected).slice(0, 80);
+  const rest = [...best.values()].sort((a, b) => b.score - a.score).map((x) => x.text);
+  return (picked.length >= 3 ? [picked] : []).concat(rest.filter((t) => t.toLowerCase() !== picked.toLowerCase())).slice(0, limit);
 }
 
 /** Pushes today, from a GitHub user's events. A first push to a new branch is listed as creating it. */

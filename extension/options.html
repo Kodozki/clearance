@@ -36,6 +36,9 @@
     .projects .remove { padding: 6px 10px; }
     .projects .gtitle { flex: 1; font-weight: 600; color: var(--ink); }
     .projects .hint { margin: 0; }
+    .projects li.new { border-color: var(--accent); }
+    .gpicks { display: flex; flex-wrap: wrap; gap: 6px; }
+    .gpicks button { padding: 5px 10px; font-size: 12px; text-transform: none; letter-spacing: 0; }
     select.picker { font: inherit; width: 100%; padding: 9px 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
     .worklist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
     .worklist li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
@@ -123,7 +126,7 @@
     <p class="hint">Uses Google Tasks in the hub's Google account, the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks due today or earlier block until you check them off. Tasks with no date never block.</p>
 
     <h2>Daily goals</h2>
-    <p class="hint">Block until you've done a set amount of something today. Pick from the list, or use one of the last two to make your own.</p>
+    <p class="hint">Block until you've done a set amount of something today. Pick from the list, or make your own for any other site.</p>
     <ul class="projects" id="goals"></ul>
     <label for="addGoal">Add a goal</label>
     <select id="addGoal" class="picker">
@@ -131,7 +134,11 @@
       <optgroup label="Coding">
         <option value="leetcode">LeetCode problems</option>
         <option value="codeforces">Codeforces problems</option>
+        <option value="hackerrank">HackerRank challenges</option>
+        <option value="codewars">Codewars kata</option>
+        <option value="atcoder">AtCoder problems</option>
         <option value="github">GitHub pushes</option>
+        <option value="gitlab">GitLab pushes</option>
       </optgroup>
       <optgroup label="Studying">
         <option value="anki">Anki cards</option>
@@ -147,11 +154,12 @@
         <option value="time" data-name="Handshake" data-url="https://joinhandshake.com">Time on Handshake</option>
       </optgroup>
       <optgroup label="Make your own">
+        <option value="finish">Finish something on any site</option>
         <option value="time">Time on any site</option>
         <option value="gotmail">Emails with a phrase you pick</option>
       </optgroup>
     </select>
-    <p class="hint">Everything here is checked for you, so there is no box to tick. Counts start over at midnight.</p>
+    <p class="hint">Everything here is counted for you, so there is no box to tick. Counts start over at midnight. For a site that is not listed, open the page it shows when you finish something, click the Clearance icon, then <b>Count this page</b>.</p>
 
     <h2>Work time</h2>
     <label for="workMinutes">Minutes of work each day</label>

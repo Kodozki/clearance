@@ -1,5 +1,5 @@
 import { clockLabel, cleanSites, hostMatches, breakInfo } from './lib.js';
-import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, isTesting, startBreak, timeLabel } from './ui.js';
+import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, renderDone, isTesting, startBreak, timeLabel } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -53,6 +53,7 @@ function render(state) {
   $('break').textContent = rest.available ? 'Take a ' + rest.minutes + ' min break' : "Today's break is used";
   renderStreak($('streak'), state.configured ? status.streak : null);
   renderApplied($('applied'), state.configured ? status.applied : null);
+  renderDone($('done'), state.configured && state.status ? state.status.done : null);
   $('checked').textContent = state.configured ? 'Last checked ' + ago(state.lastOkAt) : '';
   const problems = [];
   if (state.lastError) problems.push('Could not reach the hub: ' + state.lastError);

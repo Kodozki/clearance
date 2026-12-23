@@ -10,6 +10,7 @@ import {
   cleanSettings, LEGACY_SETTINGS, cleanSites, hostMatches,
   parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday, isWorkUrl, addWorkMinute, breakInfo,
   GOAL_TYPES, goalKey, timeGoals, leetcodeSolved, codeforcesSolved, githubPushes, duolingoDone, ankiReviewed,
+  hackerrankSolved, codewarsSolved, atcoderSolved, gitlabPushes, finishGoalsFor, finishCounts, projectOrigins,
 } from './lib.js';
 
 const POLL_MINUTES = 5;
@@ -138,7 +139,9 @@ async function sendReport(hubUrl, apiKey, source, fields) {
 export async function syncSettings(hubUrl, apiKey, settings, pull) {
   const { settingsSynced } = await chrome.storage.local.get(['settingsSynced']);
   if (!sameSettings(settingsSynced, hubUrl, settings)) {
-    await sendReport(hubUrl, apiKey, 'settings', { settings });
+    const saved = (await sendReport(hubUrl, apiKey, 'settings', { settings })).settings;
+    // Not marked as sent, so the hub's shorter list never replaces yours.
+    if (saved && (saved.goals || []).length < settings.goals.length) throw new Error('your hub is older than this version and does not know some of your daily goals. Paste the latest backend/hub/Code.gs into it and deploy a new version.');
     await chrome.storage.local.set({ settingsSynced: JSON.stringify({ hubUrl, settings }) });
     return settings;
   }
@@ -282,6 +285,26 @@ async function goalCount(goal, day, timeZone, githubToken) {
     if (data.status !== 'OK') throw /not found/i.test(data.comment || '') ? missing('Codeforces') : new Error('Codeforces is busy right now.');
     return codeforcesSolved(data.result, day, timeZone);
   }
+  if (goal.type === 'hackerrank') {
+    const data = await goalJson('HackerRank', 'https://www.hackerrank.com/rest/hackers/' + user + '/recent_challenges?limit=50&response_version=v2');
+    if (!data.models) throw missing('HackerRank');
+    return hackerrankSolved(data.models, day, timeZone);
+  }
+  if (goal.type === 'codewars') {
+    const data = await goalJson('Codewars', 'https://www.codewars.com/api/v1/users/' + user + '/code-challenges/completed?page=0');
+    if (!data.data) throw missing('Codewars');
+    return codewarsSolved(data.data, day, timeZone);
+  }
+  if (goal.type === 'atcoder') {
+    // AtCoder has no list of its own. AtCoder Problems, a free site most people there use, does.
+    const since = Math.floor(Date.now() / 1000) - 2 * 86400;
+    return atcoderSolved(await goalJson('AtCoder Problems', 'https://kenkoooo.com/atcoder/atcoder-api/v3/user/submissions?from_second=' + since + '&user=' + user), day, timeZone);
+  }
+  if (goal.type === 'gitlab') {
+    const data = await goalJson('GitLab', 'https://gitlab.com/api/v4/users/' + user + '/events?per_page=100');
+    if (!Array.isArray(data)) throw missing('GitLab');
+    return gitlabPushes(data, day, timeZone);
+  }
   if (goal.type === 'github') {
     // With a token this also lists your private repos.
     const path = '/users/' + user + '/events' + (githubToken ? '' : '/public') + '?per_page=100';
@@ -319,6 +342,45 @@ async function checkGoals(settings, progress, githubToken, problems) {
   }
 }
 
+/* ---------- "finish something" goals ---------- */
+
+/**
+ * Puts the page script on the sites with a finish goal, and takes it off the
+ * rest. Tabs already open get it too, so a page you just finished can count.
+ */
+export async function watchFinishPages() {
+  if (!chrome.scripting) return;
+  const { settings } = await chrome.storage.local.get(['settings']);
+  const wanted = [...new Set(cleanSettings(settings).goals.filter((g) => g.type === 'finish').flatMap(projectOrigins))];
+  const matches = [];
+  for (const origin of wanted) if (await chrome.permissions.contains({ origins: [origin] })) matches.push(origin);
+  const old = await chrome.scripting.getRegisteredContentScripts({ ids: ['finish'] });
+  if (old.length) await chrome.scripting.unregisterContentScripts({ ids: ['finish'] });
+  if (!matches.length) return;
+  await chrome.scripting.registerContentScripts([{ id: 'finish', js: ['finish.js'], matches, runAt: 'document_idle', allFrames: true }]);
+  const tabs = await chrome.tabs.query({ url: matches });
+  await Promise.all(tabs.map((t) => chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['finish.js'] }).catch(() => {})));
+}
+
+let finishQueue = Promise.resolve();
+
+/** Counts a finished page once. Queued, so two at the same moment both count. */
+export function countFinish(msg, now = new Date()) {
+  const run = finishQueue.then(async () => {
+    const settings = cleanSettings((await chrome.storage.local.get(['settings'])).settings);
+    const goal = settings.goals.find((g) => g.type === 'finish' && goalKey(g) === msg.key);
+    if (!goal || !finishGoalsFor(msg.url, settings).some((g) => g.key === msg.key)) return false;
+    const progress = await todaysProgress(settings, now);
+    if (!finishCounts(progress.finished, msg.key, msg, now.getTime())) return false;
+    const counts = { ...progress.counts, [msg.key]: ((progress.counts || {})[msg.key] || 0) + 1 };
+    const finished = (progress.finished || []).concat({ key: msg.key, url: msg.url, at: now.getTime() }).slice(-200);
+    await chrome.storage.local.set({ projectProgress: { ...progress, counts, finished } });
+    return true;
+  });
+  finishQueue = run.catch(() => {});
+  return run;
+}
+
 /**
  * Checks Figma and GitHub projects with an "any change today" goal and your
  * daily goals, then sends today's minutes, edits and counts to the hub. Google Docs edits are checked by the
@@ -348,9 +410,12 @@ export async function reportProjects(hubUrl, apiKey, settings, now = new Date())
     }
   }
   await checkGoals(settings, progress, githubToken, problems);
-  // The minute timer may have added time while the sites were answering.
+  // The timer or a finished page may have added something while the sites were answering.
   const latest = await todaysProgress(settings, now);
-  if (latest.day === progress.day) Object.assign(progress, { minutes: latest.minutes, work: latest.work, workHosts: latest.workHosts });
+  if (latest.day === progress.day) {
+    Object.assign(progress, { minutes: latest.minutes, work: latest.work, workHosts: latest.workHosts, finished: latest.finished });
+    for (const [key, n] of Object.entries(latest.counts || {})) progress.counts[key] = Math.max(progress.counts[key] || 0, n);
+  }
   await chrome.storage.local.set({ projectProgress: progress });
   await sendReport(hubUrl, apiKey, 'projects', { day: progress.day, minutes: progress.minutes, edited: progress.edited, counts: progress.counts, work: progress.work || 0 });
   if (problems.length) throw new Error([...new Set(problems)].join(' '));
@@ -470,6 +535,7 @@ function startTimer() {
 if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
   chrome.runtime.onInstalled.addListener(async (details) => {
     startTimer();
+    watchFinishPages().catch(() => {});
     if (details.reason === 'update') {
       const { hubUrl, settings } = await chrome.storage.local.get(['hubUrl', 'settings']);
       if (hubUrl && !settings) {
@@ -494,6 +560,15 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
     }
   });
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    // From finish.js. The address comes from Chrome, not from the page.
+    if (msg && msg.type === 'finish-goals') {
+      chrome.storage.local.get(['settings']).then(({ settings }) => sendResponse(finishGoalsFor(sender.url, cleanSettings(settings))));
+      return true;
+    }
+    if (msg && msg.type === 'finished') {
+      countFinish({ key: msg.key, url: sender.url, reopened: !!msg.reopened }).then((counted) => { if (counted) poll(true); }).catch(() => {});
+      return false;
+    }
     if (msg && msg.type === 'refresh') {
       poll(true).then(sendResponse);
       return true;
@@ -517,6 +592,7 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
     if (url) checkTab(tabId, url).catch(() => {});
   });
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.settings) watchFinishPages().catch(() => {});
     if (area === 'local' && (changes.hubUrl || changes.apiKey || changes.settings)) poll(true);
     else if (area === 'local' && changes.sites) reapply();
   });

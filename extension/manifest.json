@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Clearance",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Blocks the sites you pick until your Google Tasks, email, Canvas work, LinkedIn replies and daily goals are handled.",
   "permissions": [
     "storage",
     "alarms",
     "declarativeNetRequest",
     "cookies",
-    "idle"
+    "idle",
+    "scripting",
+    "activeTab"
   ],
   "host_permissions": [
     "https://script.google.com/*",
