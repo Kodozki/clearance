@@ -147,7 +147,8 @@ export const DEFAULT_SETTINGS = {
   tasks: false, // block until Google Tasks due today or earlier are done
   replies: false, // block until people you have emailed before get an answer
   timeZone: 'America/Los_Angeles', // when "today" starts
-  freeAfter: '', // like "22:00". From then until 6 AM nothing blocks. Empty means never.
+  freeAfter: '', // like "22:00". From then until freeUntil nothing blocks. Empty means never.
+  freeUntil: '06:00', // when blocking starts again.
   projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
   githubUser: '', // your GitHub username, for GitHub projects
   workMinutes: 0, // minutes on work sites each day. 0 turns this off.
@@ -201,6 +202,7 @@ export function cleanSettings(raw) {
   if (typeof raw.replies === 'boolean') out.replies = raw.replies;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeUntil || ''))) out.freeUntil = raw.freeUntil;
   out.projects = cleanProjects(raw.projects);
   if (/^[A-Za-z0-9-]{1,39}$/.test(String(raw.githubUser || ''))) out.githubUser = raw.githubUser;
   const w = Number(raw.workMinutes);

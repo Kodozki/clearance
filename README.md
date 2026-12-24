@@ -42,7 +42,7 @@ If nothing you turned on needs attention, the sites are open.
 
 **Hide work tabs:** when you're done for the day, one button in the popup moves every work tab, including LinkedIn and job applications you left open, into its own minimized window, and pressing it again puts them back where they were. **Close work tabs** closes them instead, and you can reopen them from the popup for a day. **Close submitted applications** closes only the job applications that say they went through, on Workday, Greenhouse, Ashby, Dayforce, Workable, Taleo and LinkedIn, and leaves the rest open.
 
-You can also pick a **free time**, like 10 PM. From then until 6 AM nothing blocks, even if your list isn't done, and blocking starts again in the morning.
+You can also pick a **free time**, like 10 PM to 6 AM. Between those times nothing blocks, even if your list isn't done. You choose both times.
 
 ## How it works
 

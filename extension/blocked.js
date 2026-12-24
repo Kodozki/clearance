@@ -42,7 +42,7 @@ function render(state) {
     $('clear-lead').textContent = 'Your sites are open until ' + timeLabel(rest.until) + '. Then blocking starts again.';
   } else if (status.freeAfter) {
     $('clear-title').textContent = 'Free time';
-    $('clear-lead').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at 6 AM.';
+    $('clear-lead').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at ' + clockLabel(status.freeUntil || '06:00') + '.';
   } else if (!state.configured) {
     $('clear-title').textContent = 'Not blocked';
     $('clear-lead').textContent = 'Real blocking starts once the hub is set up in Settings.';

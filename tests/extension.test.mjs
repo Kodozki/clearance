@@ -331,7 +331,7 @@ test('settings are cleaned the same way the hub does it', async () => {
   assert.strictEqual(canvasOrigin('not a url'), null);
   assert.deepStrictEqual(cleanSettings(null), DEFAULT_SETTINGS);
   assert.deepStrictEqual(cleanSettings({ canvasUrl: 'javascript:x', schoolDomain: '@Example.EDU', ignoreSenders: ['a@b.edu', 'no spaces!'], dailyApplications: 3, linkedin: true, tasks: true, replies: true, freeAfter: '9pm' }),
-    { canvasUrl: '', schoolDomain: 'example.edu', ignoreSenders: ['a@b.edu'], dailyApplications: 3, linkedin: true, tasks: true, replies: true, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [] });
+    { canvasUrl: '', schoolDomain: 'example.edu', ignoreSenders: ['a@b.edu'], dailyApplications: 3, linkedin: true, tasks: true, replies: true, timeZone: 'America/Los_Angeles', freeAfter: '', freeUntil: '06:00', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [] });
   assert.strictEqual(cleanSettings({ freeAfter: '22:00' }).freeAfter, '22:00');
 });
 

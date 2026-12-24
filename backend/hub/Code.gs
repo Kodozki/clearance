@@ -48,8 +48,6 @@ const CONFIG = {
   maxCanvasItems: 25,
   maxStatusItems: 25,
   minRefreshSeconds: 60,
-  // Free time runs from the time you pick until this time the next morning.
-  freeTimeEnds: '06:00',
   refreshEveryMinutes: 10,
 };
 
@@ -64,7 +62,8 @@ const DEFAULT_SETTINGS = {
   tasks: false, // block until Google Tasks due today or earlier are done
   replies: false, // block until people you have emailed before get an answer
   timeZone: 'America/Los_Angeles', // when "today" starts
-  freeAfter: '', // like "22:00". From then until 6 AM nothing blocks. Empty means never.
+  freeAfter: '', // like "22:00". From then until freeUntil nothing blocks. Empty means never.
+  freeUntil: '06:00', // when blocking starts again.
   projects: [], // up to 5 of { name, url, goal: 'edit' | 'time', minutes }
   githubUser: '', // your GitHub username, for GitHub projects
   workMinutes: 0, // minutes on work sites each day. 0 turns this off.
@@ -173,6 +172,7 @@ function cleanSettings_(raw) {
   if (typeof raw.replies === 'boolean') out.replies = raw.replies;
   if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(String(raw.timeZone || ''))) out.timeZone = raw.timeZone;
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeAfter || ''))) out.freeAfter = raw.freeAfter;
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.freeUntil || ''))) out.freeUntil = raw.freeUntil;
   out.projects = cleanProjects_(raw.projects);
   if (/^[A-Za-z0-9-]{1,39}$/.test(String(raw.githubUser || ''))) out.githubUser = raw.githubUser;
   const w = Number(raw.workMinutes);
@@ -463,18 +463,22 @@ function projectItems_(props, now, s, errors) {
 }
 
 /**
- * From the free time until midnight nothing blocks. The list stays so you
+ * During your free time nothing blocks. The list stays so you
  * can still see it. Checked when the status is read, so it starts and ends
  * on time instead of waiting for the next check.
  */
 function withFreeTime_(status, s, now) {
   if (!status || !s.freeAfter) return status;
-  // Free time lasts through the night: from your time until 6 AM.
   const clock = Utilities.formatDate(now, s.timeZone, 'HH:mm');
-  if (clock < s.freeAfter && clock >= CONFIG.freeTimeEnds) return status;
+  const started = clock >= s.freeAfter;
+  const over = clock >= s.freeUntil;
+  // 10 PM to 6 AM runs past midnight. 12:30 AM to 6 AM does not.
+  const free = s.freeAfter > s.freeUntil ? started || !over : started && !over;
+  if (!free) return status;
   const out = JSON.parse(JSON.stringify(status));
   out.blocked = false;
   out.freeAfter = s.freeAfter;
+  out.freeUntil = s.freeUntil;
   return out;
 }
 

@@ -19,7 +19,7 @@ function render(state) {
       : 'Everything on your list is handled.';
     if (status.freeAfter) {
       pill.textContent = 'Free time';
-      $('summary').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at 6 AM.';
+      $('summary').textContent = 'Nothing blocks after ' + clockLabel(status.freeAfter) + '. Blocking starts again at ' + clockLabel(status.freeUntil || '06:00') + '.';
     }
     renderItems($('items'), status.items || [], 4);
   }

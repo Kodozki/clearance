@@ -142,6 +142,7 @@ export async function syncSettings(hubUrl, apiKey, settings, pull) {
     const saved = (await sendReport(hubUrl, apiKey, 'settings', { settings })).settings;
     // Not marked as sent, so the hub's shorter list never replaces yours.
     if (saved && (saved.goals || []).length < settings.goals.length) throw new Error('your hub is older than this version and does not know some of your daily goals. Paste the latest backend/hub/Code.gs into it and deploy a new version.');
+    if (saved && !saved.freeUntil && settings.freeAfter && settings.freeUntil !== '06:00') throw new Error('your hub is older than this version, so blocking still starts again at 6 AM. Paste the latest backend/hub/Code.gs into it and deploy a new version.');
     await chrome.storage.local.set({ settingsSynced: JSON.stringify({ hubUrl, settings }) });
     return settings;
   }

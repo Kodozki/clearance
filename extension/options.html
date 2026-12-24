@@ -44,9 +44,12 @@
     .inside { padding: 10px 16px 20px; }
     .inside > :first-child { margin-top: 0; }
     .clock { border: 1px solid var(--bar); color: var(--bar); font: 700 clamp(30px, 3.1vw, 52px)/1 var(--display); letter-spacing: 0.05em; text-align: center; padding: 14px 6px 12px; font-variant-numeric: tabular-nums; }
-    .streak { color: var(--muted); font-size: 12.5px; margin-top: 12px; }
-    .streak:empty { display: none; }
-    .streak .label { color: var(--amber); font-weight: 700; margin-right: 4px; }
+    /* the streak, top right */
+    .days { margin-left: auto; display: flex; align-items: center; gap: 12px; color: var(--amber); white-space: nowrap; }
+    .days:empty { display: none; }
+    .days b { font: 700 44px/0.8 var(--display); font-variant-numeric: tabular-nums; }
+    .days .label { display: block; font-weight: 700; font-size: 12px; line-height: 1.4; }
+    .days .note { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
     .now { margin: 12px 0 0; }
     #nowItems { margin-top: 10px; }
     #nowItems:empty { display: none; }
@@ -74,7 +77,10 @@
       border: 1px solid var(--line); background: var(--card); color: var(--ink);
     }
     input[type=number] { width: 90px; }
-    input[type=time] { width: 140px; }
+    input[type=time] { width: 140px; max-width: 100%; }
+    .times { display: flex; flex-wrap: wrap; gap: 0 16px; }
+    .times label { margin-top: 0; }
+    .times > div { margin-bottom: 6px; }
     input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
     input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
     label.check { display: flex; gap: 10px; align-items: center; }
@@ -130,6 +136,7 @@
   <header class="hud">
     <h1>Clearance</h1>
     <p>Your blocked sites stay closed until everything you turn on here is handled. Leave a box empty to skip that check.</p>
+    <div class="days" id="days"></div>
   </header>
   <main>
     <div id="setup"></div>
@@ -139,7 +146,6 @@
           <h2>Right now<span class="state"></span></h2>
           <div class="inside">
             <div class="clock" id="clock"></div>
-            <div class="streak" id="nowStreak"></div>
             <p class="now" id="nowText"></p>
             <ul class="items" id="nowItems"></ul>
           </div>
@@ -331,9 +337,11 @@
         <section class="panel" id="p-free">
           <h2>Free time<span class="state"></span></h2>
           <div class="inside">
-          <label for="freeAfter">Stop blocking after</label>
-          <input type="time" id="freeAfter">
-          <p class="hint">From this time until 6 AM nothing blocks, even if your list is not done. Leave it empty to block all day.</p>
+          <div class="times">
+            <div><label for="freeAfter">Stop blocking at</label><input type="time" id="freeAfter"></div>
+            <div><label for="freeUntil">Start again at</label><input type="time" id="freeUntil"></div>
+          </div>
+          <p class="hint">Between these times nothing blocks, even if your list is not done. Leave the first one empty to block all day.</p>
           </div>
         </section>
       </div>

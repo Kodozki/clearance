@@ -557,11 +557,11 @@ test('settings from the extension are checked, saved and used', () => {
   delete env.store.SETTINGS;
   const reply = post(env, { key: 'secret', source: 'settings', settings: {
     canvasUrl: 'https://canvas.example.edu/', schoolDomain: '@Example.edu', ignoreSenders: ['news@example.edu', 'bad sender!'],
-    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [],
+    dailyApplications: 2, linkedin: false, tasks: false, timeZone: 'America/New_York', freeAfter: '', freeUntil: '06:00', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [],
   } });
   assert.deepStrictEqual(reply, { ok: true, settings: {
     canvasUrl: 'https://canvas.example.edu', schoolDomain: 'example.edu', ignoreSenders: ['news@example.edu'],
-    dailyApplications: 2, linkedin: false, tasks: false, replies: false, timeZone: 'America/New_York', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [],
+    dailyApplications: 2, linkedin: false, tasks: false, replies: false, timeZone: 'America/New_York', freeAfter: '', freeUntil: '06:00', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [],
   } });
   const got = JSON.parse(env.run('doGet({ parameter: { key: "secret", settings: "1" } })').text);
   assert.strictEqual(got.settings.schoolDomain, 'example.edu', 'the school script can read them');
@@ -569,7 +569,7 @@ test('settings from the extension are checked, saved and used', () => {
 
   // a bad value falls back to the default instead of breaking the hub
   const bad = post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'javascript:alert(1)', dailyApplications: 500, timeZone: '../../x', linkedin: 'yes' } });
-  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, replies: false, timeZone: 'America/Los_Angeles', freeAfter: '', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [] });
+  assert.deepStrictEqual(bad.settings, { canvasUrl: '', schoolDomain: '', ignoreSenders: [], dailyApplications: 0, linkedin: false, tasks: false, replies: false, timeZone: 'America/Los_Angeles', freeAfter: '', freeUntil: '06:00', projects: [], githubUser: '', workMinutes: 0, workSites: [], notWorkSites: [], goals: [] });
 
   // Canvas links must be on your own Canvas
   post(env, { key: 'secret', source: 'settings', settings: { canvasUrl: 'https://canvas.example.edu' } });
@@ -602,16 +602,20 @@ test('turning LinkedIn off ignores LinkedIn reports', () => {
 });
 
 test('after the free time nothing blocks, but the list stays', () => {
-  const env = makeEnv({ settings: { freeAfter: '00:00' } });
+  // Half the day is free, whichever half it is now.
+  const am = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles' }) < '12:00';
+  const [freeAfter, freeUntil] = am ? ['00:00', '12:00'] : ['12:00', '00:00'];
+  const env = makeEnv({ settings: { freeAfter, freeUntil, timeZone: 'America/Los_Angeles' } });
   env.run('CONFIG.countAnnouncements = true');
   env.store.SCHOOL_REPORT = JSON.stringify({ items: [], reportedAt: new Date().toISOString() });
   const s = JSON.parse(env.run('doGet({ parameter: { key: "secret" } })').text);
   assert.strictEqual(s.blocked, false);
-  assert.strictEqual(s.freeAfter, '00:00');
+  assert.strictEqual(s.freeAfter, freeAfter);
+  assert.strictEqual(s.freeUntil, freeUntil);
   assert.ok(s.items.length > 0, 'the list is still there to look at');
   assert.strictEqual(JSON.parse(env.store.STATUS).blocked, true, 'the saved status is unchanged, so midnight blocks again');
   const out = env.run('doGet({ parameter: { key: "secret", format: "text" } })');
-  assert.strictEqual(out.text, 'Clear: free time after 12 AM. Go ahead.');
+  assert.strictEqual(out.text, 'Clear: free time after 12 ' + (am ? 'AM' : 'PM') + '. Go ahead.');
   assert.strictEqual(env.run('clockLabel_("22:00")'), '10 PM');
   assert.strictEqual(env.run('clockLabel_("21:30")'), '9:30 PM');
   const bad = post(env, { key: 'secret', source: 'settings', settings: { freeAfter: '25:00' } });
@@ -893,6 +897,20 @@ test('free time lasts through the night until 6 AM', () => {
   assert.strictEqual(at('2026-12-20T08:30:00Z').blocked, false, '12:30 AM is still free');
   assert.strictEqual(at('2026-12-20T13:59:00Z').blocked, false, '5:59 AM is still free');
   assert.strictEqual(at('2026-12-20T14:00:00Z').blocked, true, 'blocking starts again at 6 AM');
+});
+
+test('you can pick when blocking starts again, and free time can start after midnight', () => {
+  const free = (freeAfter, freeUntil, hour) => {
+    const env = makeEnv({ settings: { freeAfter, freeUntil } });
+    return !env.run("withFreeTime_({ blocked: true, items: [] }, settings_(), new Date('2026-12-20T" + hour + ":00-08:00'))").blocked;
+  };
+  assert.ok(free('22:00', '09:30', '09:29'));
+  assert.ok(!free('22:00', '09:30', '09:30'));
+  assert.ok(!free('00:30', '06:00', '00:10'));
+  assert.ok(free('00:30', '06:00', '03:00'));
+  assert.ok(!free('00:30', '06:00', '15:00'), 'a start after midnight does not free the whole day');
+  assert.ok(free('12:00', '13:00', '12:30'), 'a lunch hour works too');
+  assert.ok(!free('12:00', '13:00', '13:00'));
 });
 
 test('replies: people you have emailed block until you answer or archive, even once opened', () => {

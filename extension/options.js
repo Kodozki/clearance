@@ -3,7 +3,7 @@ import {
   parseProject, projectOrigins, MAX_PROJECTS, suggestProjects, cleanHosts, cleanBreakMinutes,
   GOAL_TYPES, MAX_GOALS, goalUser, goalKey, breakInfo, clockLabel,
 } from './lib.js';
-import { getState, onStateChange, renderItems, renderStreak, timeLabel } from './ui.js';
+import { getState, onStateChange, renderItems, streakText, timeLabel } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -24,6 +24,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('tasks').checked = s.tasks;
   $('replies').checked = s.replies;
   $('freeAfter').value = s.freeAfter;
+  $('freeUntil').value = s.freeUntil;
   $('breakMinutes').value = String(cleanBreakMinutes(breakMinutes));
   $('githubUser').value = s.githubUser;
   $('figmaToken').value = figmaToken || '';
@@ -73,14 +74,30 @@ function showNow(state) {
   let look = ['clear', 'Clear', 'Everything on your list is handled.'];
   if (!state.configured) look = ['setup', 'Not set up', 'Connect your hub to start.'];
   else if (rest.on) look = ['clear', 'On break', 'Your sites are open until ' + timeLabel(rest.until) + '.'];
-  else if (status.freeAfter) look = ['clear', 'Free time', 'Nothing blocks after ' + clockLabel(status.freeAfter) + '.'];
+  else if (status.freeAfter) look = ['clear', 'Free time', 'Nothing blocks until ' + clockLabel(status.freeUntil || '06:00') + '.'];
   else if (status.blocked) look = ['blocked', 'Blocked', 'Handle these and your sites open again.'];
   $('p-status').className = 'panel ' + look[0];
   $('p-status').querySelector('.state').textContent = look[1];
   $('nowText').textContent = look[2];
-  renderStreak($('nowStreak'), state.configured ? status.streak : null);
+  showDays(state.configured ? status.streak : null);
   $('nowItems').replaceChildren();
   if (items.length) renderItems($('nowItems'), items, 3);
+}
+
+/** The streak, big, in the top right corner. */
+function showDays(streak) {
+  const text = streakText(streak);
+  $('days').replaceChildren();
+  if (!text) return;
+  const part = (tag, cls, words) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    node.textContent = words;
+    return node;
+  };
+  const side = document.createElement('div');
+  side.append(part('span', 'label', 'Day streak'), part('span', 'note', text.note));
+  $('days').append(part('b', '', String(streak.current)), side);
 }
 getState().then(showNow);
 onStateChange(() => getState().then(showNow));
@@ -581,6 +598,8 @@ $('save').addEventListener('click', async () => {
   if (!Number.isInteger(workMinutes) || workMinutes < 0 || workMinutes > 720) return show('Minutes of work should be a whole number from 0 to 720.', false);
   const breakMinutes = Number($('breakMinutes').value || 0);
   if (breakMinutes !== 0 && !(Number.isInteger(breakMinutes) && breakMinutes >= 5 && breakMinutes <= 120)) return show('Your break should be from 5 to 120 minutes, or 0 to turn it off.', false);
+  if ($('freeAfter').value && !$('freeUntil').value) return show('Pick when blocking starts again.', false);
+  if ($('freeAfter').value && $('freeAfter').value === $('freeUntil').value) return show('Free time should start and end at different times.', false);
   const githubUser = $('githubUser').value.trim().replace(/^@/, '');
   const figmaToken = $('figmaToken').value.trim();
   const edits = projects.filter((p) => p.goal === 'edit').map((p) => parseProject(p.url));
@@ -614,6 +633,7 @@ $('save').addEventListener('click', async () => {
     replies: $('replies').checked,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     freeAfter: $('freeAfter').value,
+    freeUntil: $('freeUntil').value,
     projects,
     githubUser,
     workMinutes,
@@ -629,6 +649,6 @@ $('save').addEventListener('click', async () => {
   const problems = [state.settingsError, state.canvasError, state.linkedinError, state.projectsError].filter(Boolean);
   if (problems.length) return show('Saved, but: ' + problems.join(' '), false);
   const s = state.status;
-  if (s.freeAfter) return show('Working. It is free time now, so nothing is blocked until 6 AM.', true);
+  if (s.freeAfter) return show('Working. It is free time now, so nothing is blocked until ' + clockLabel(s.freeUntil || '06:00') + '.', true);
   show(s.blocked ? 'Working. ' + s.items.length + ' item(s) need attention, so your blocked sites are closed.' : 'Working. You are clear right now.', true);
 });
