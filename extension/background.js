@@ -425,10 +425,14 @@ export async function reportProjects(hubUrl, apiKey, settings, now = new Date())
 
 const NO_GROUP = -1;
 
-/** Every open tab outside incognito, and the ones on work sites. */
+/**
+ * Every open tab outside incognito, and the ones on work sites. All of
+ * LinkedIn is included here, though only its job pages count as work time.
+ */
 async function findWorkTabs() {
   const stored = await chrome.storage.local.get(['settings', 'sites']);
-  const settings = cleanSettings(stored.settings);
+  const saved = cleanSettings(stored.settings);
+  const settings = { ...saved, workSites: [...saved.workSites, 'linkedin.com'] };
   const blocked = cleanSites(stored.sites);
   const windows = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
   const open = windows.filter((w) => !w.incognito).flatMap((w) => w.tabs);

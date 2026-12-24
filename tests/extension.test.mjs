@@ -1085,3 +1085,16 @@ test('closing submitted applications leaves unfinished and unreadable ones open'
   assert.deepStrictEqual(await closeSubmittedTabs(), { count: 0, left: 3 });
   assert.strictEqual(await reopenWorkTabs(), 2, 'nothing new closed, so the last list is still there');
 });
+
+test('every LinkedIn tab is hidden or closed, unless you blocked it or said it is never work', async () => {
+  const { closeWorkTabs } = await import('../extension/background.js?linkedin' + Date.now());
+  const { isWorkUrl, cleanSettings } = await import('../extension/lib.js');
+  const layout = { 1: ['https://www.linkedin.com/in/someone', 'https://www.linkedin.com/messaging/', 'https://www.youtube.com/'] };
+  globalThis.chrome = fakeTabs({}, layout);
+  assert.strictEqual(await closeWorkTabs(), 2);
+  globalThis.chrome = fakeTabs({ settings: { notWorkSites: ['linkedin.com'] } }, layout);
+  assert.strictEqual(await closeWorkTabs(), 0);
+  globalThis.chrome = fakeTabs({ sites: ['linkedin.com'] }, layout);
+  assert.strictEqual(await closeWorkTabs(), 0);
+  assert.ok(!isWorkUrl('https://www.linkedin.com/feed/', cleanSettings({}), []), 'the feed is not work time');
+});
