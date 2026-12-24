@@ -16,6 +16,8 @@
     .streak .label { color: var(--amber); font-weight: 700; margin-right: 4px; }
     .actions { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
     .break { width: 100%; margin-top: 12px; }
+    .worktabs { display: flex; gap: 8px; margin-top: 8px; }
+    .worktabs button { flex: 1; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
     .links { display: flex; gap: 16px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
     .linkish { background: none; border: none; padding: 0; color: var(--muted); font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; }
     .linkish:hover { background: none; color: var(--accent-hot); }
@@ -39,6 +41,12 @@
       <button id="check">Check now</button>
     </div>
     <button class="break hidden" id="break"></button>
+    <div class="worktabs">
+      <button id="work">Hide work tabs</button>
+      <button id="closeWork">Close work tabs</button>
+    </div>
+    <button class="linkish hidden" id="reopenWork" style="margin-top:8px"></button>
+    <p class="foot hidden" id="workNote" style="margin:8px 0 0"></p>
     <div class="links">
       <button class="linkish" id="teach" title="Open the page a site shows when you are done, then click this">Count this page</button>
       <button class="linkish" id="settings">Settings</button>

@@ -1,5 +1,5 @@
 import { clockLabel, breakInfo, finishPhrases } from './lib.js';
-import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, renderDone, openOptions, startTestBlock, isTesting, startBreak, endBreak, timeLabel } from './ui.js';
+import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, renderDone, openOptions, startTestBlock, isTesting, startBreak, endBreak, timeLabel, moveWorkTabs } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -42,6 +42,15 @@ function render(state) {
     pill.textContent = 'Test block on';
     $('summary').textContent = 'Try opening one of your blocked sites. The test ends in about a minute.';
   }
+  const tabs = (n) => n + ' work tab' + (n === 1 ? '' : 's');
+  const hidden = state.hiddenTabs ? state.hiddenTabs.count : 0;
+  $('work').dataset.type = hidden ? 'show-work' : 'hide-work';
+  $('work').textContent = hidden ? 'Bring back ' + tabs(hidden) : 'Hide work tabs';
+  $('closeWork').classList.toggle('hidden', !!hidden);
+  // Offered for a day, in case closing them was a mistake.
+  const closed = state.closedTabs && Date.now() - state.closedTabs.at < 86400000 ? state.closedTabs.tabs.length : 0;
+  $('reopenWork').classList.toggle('hidden', !closed);
+  $('reopenWork').textContent = 'Reopen ' + tabs(closed) + ' you closed';
   $('checked').textContent = state.configured ? 'Checked ' + ago(state.lastOkAt) : '';
   const problems = [];
   if (state.lastError) problems.push('Could not reach the hub: ' + state.lastError);
@@ -64,6 +73,20 @@ $('check').addEventListener('click', async () => {
   }
 });
 $('break').addEventListener('click', async () => render(await ($('break').dataset.on ? endBreak() : startBreak())));
+async function workTabs(type) {
+  const buttons = [$('work'), $('closeWork'), $('reopenWork')];
+  buttons.forEach((b) => { b.disabled = true; });
+  const reply = (await moveWorkTabs(type)) || {};
+  buttons.forEach((b) => { b.disabled = false; });
+  const none = reply.count === 0 && (type === 'hide-work' || type === 'close-work');
+  const note = reply.error || (none ? 'No work tabs are open. You can change what counts as work in Settings.' : '');
+  $('workNote').textContent = note;
+  $('workNote').classList.toggle('hidden', !note);
+  render(await getState());
+}
+$('work').addEventListener('click', () => workTabs($('work').dataset.type));
+$('closeWork').addEventListener('click', () => workTabs('close-work'));
+$('reopenWork').addEventListener('click', () => workTabs('reopen-work'));
 $('settings').addEventListener('click', openOptions);
 
 /** Runs in the page: the short lines you can see on it, and any text you highlighted. */

@@ -60,6 +60,21 @@ export async function endBreak() {
   return chrome.runtime.sendMessage({ type: 'end-break' });
 }
 
+/**
+ * type is 'hide-work', 'show-work', 'close-work' or 'reopen-work'. Chrome asks
+ * once to let Clearance see tab addresses. Returns { count } or { error }.
+ */
+export async function moveWorkTabs(type) {
+  if (!HAS_CHROME) return { count: 0 };
+  if (!(await chrome.permissions.contains({ permissions: ['tabs'] }))) {
+    // The background worker carries on once you say yes.
+    chrome.storage.local.set({ workTabsAsked: { type, at: Date.now() } });
+    const granted = await chrome.permissions.request({ permissions: ['tabs'] });
+    return granted ? { asked: true } : { error: 'Chrome needs your OK before Clearance can see which tabs are for work.' };
+  }
+  return chrome.runtime.sendMessage({ type });
+}
+
 /** A time like "1:32 PM". */
 export function timeLabel(ms) {
   return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });

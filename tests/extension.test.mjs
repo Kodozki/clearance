@@ -966,3 +966,67 @@ test('an older hub that drops a goal is reported and does not erase it', async (
   assert.strictEqual(store.settingsSynced, undefined);
   assert.strictEqual(store.settings.goals.length, 1);
 });
+
+/** A tiny Chrome with windows and tabs, for the work tab buttons. */
+function fakeTabs(store, layout) {
+  const c = fakeChrome(store);
+  let next = 100;
+  const windows = new Map(Object.entries(layout).map(([id, urls]) => [Number(id), urls.map((url) => ({ id: next++, url, groupId: -1, pinned: false }))]));
+  const find = (id) => [...windows.entries()].find(([, tabs]) => tabs.some((t) => t.id === id));
+  const take = (id) => {
+    const [w, tabs] = find(id);
+    const [tab] = tabs.splice(tabs.findIndex((t) => t.id === id), 1);
+    if (!tabs.length) windows.delete(w);
+    return tab;
+  };
+  const view = ([id, tabs]) => ({ id, incognito: false, focused: id === 1, tabs: tabs.map((t, index) => ({ ...t, index, windowId: id })) });
+  c.states = {};
+  c.layout = () => Object.fromEntries([...windows].map(([id, tabs]) => [id, tabs.map((t) => t.url)]));
+  c.windows = {
+    getAll: async () => [...windows].map(view),
+    create: async () => { const id = next++; windows.set(id, [{ id: next++, url: 'chrome://newtab/', groupId: -1 }]); return view([id, windows.get(id)]); },
+    update: async (id, o) => { c.states[id] = o.state; },
+  };
+  c.tabs = {
+    create: async ({ windowId = 1, url = 'chrome://newtab/' }) => { const t = { id: next++, url, groupId: -1 }; windows.get(windowId).push(t); return t; },
+    get: async (id) => find(id)[1].find((t) => t.id === id),
+    move: async (id, { windowId, index }) => { const t = take(id); const to = windows.get(windowId); to.splice(index < 0 ? to.length : index, 0, t); },
+    remove: async (ids) => { [].concat(ids).forEach(take); },
+    update: async () => {},
+  };
+  return c;
+}
+
+const WORK_LAYOUT = { 1: ['https://docs.google.com/a', 'https://www.youtube.com/', 'https://github.com/x'], 2: ['https://www.figma.com/a'] };
+
+test('hiding work tabs moves them to a minimized window, and showing puts them back in order', async () => {
+  const { hideWorkTabs, showWorkTabs } = await import('../extension/background.js?hide' + Date.now());
+  const store = {};
+  globalThis.chrome = fakeTabs(store, WORK_LAYOUT);
+  assert.strictEqual(await hideWorkTabs(), 3);
+  const home = store.hiddenTabs.windowId;
+  assert.deepStrictEqual(chrome.layout()[home], ['https://docs.google.com/a', 'https://github.com/x', 'https://www.figma.com/a']);
+  assert.deepStrictEqual(chrome.layout()[1], ['https://www.youtube.com/'], 'other tabs stay');
+  assert.deepStrictEqual(chrome.layout()[2], ['chrome://newtab/'], 'a window that was all work stays open');
+  assert.strictEqual(chrome.states[home], 'minimized');
+  assert.strictEqual(await hideWorkTabs(), 0, 'already hidden');
+  assert.strictEqual(await showWorkTabs(), 3);
+  assert.deepStrictEqual(chrome.layout(), WORK_LAYOUT);
+  assert.strictEqual(store.hiddenTabs, undefined);
+});
+
+test('closing work tabs keeps their addresses so they can be reopened', async () => {
+  const { closeWorkTabs, reopenWorkTabs } = await import('../extension/background.js?close' + Date.now());
+  const store = { settings: { notWorkSites: ['github.com'] } };
+  globalThis.chrome = fakeTabs(store, WORK_LAYOUT);
+  assert.strictEqual(await closeWorkTabs(), 2);
+  assert.deepStrictEqual(chrome.layout(), { 1: ['https://www.youtube.com/', 'https://github.com/x'] }, 'your "never work" list is respected');
+  assert.strictEqual(await closeWorkTabs(), 0);
+  assert.strictEqual(store.closedTabs.tabs.length, 2, 'pressing it again with nothing to close keeps the list');
+  assert.strictEqual(await reopenWorkTabs(), 2);
+  assert.deepStrictEqual(chrome.layout()[1].slice(2), ['https://docs.google.com/a', 'https://www.figma.com/a']);
+
+  globalThis.chrome = fakeTabs({}, { 1: ['https://docs.google.com/a'] });
+  await closeWorkTabs();
+  assert.strictEqual(Object.keys(chrome.layout()).length, 1, 'Chrome keeps a window');
+});

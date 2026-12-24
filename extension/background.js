@@ -421,6 +421,128 @@ export async function reportProjects(hubUrl, apiKey, settings, now = new Date())
   if (problems.length) throw new Error([...new Set(problems)].join(' '));
 }
 
+/* ---------- hiding work tabs ---------- */
+
+const NO_GROUP = -1;
+
+/** Every open tab outside incognito, and the ones on work sites. */
+async function findWorkTabs() {
+  const stored = await chrome.storage.local.get(['settings', 'sites']);
+  const settings = cleanSettings(stored.settings);
+  const blocked = cleanSites(stored.sites);
+  const windows = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
+  const open = windows.filter((w) => !w.incognito).flatMap((w) => w.tabs);
+  return { open, work: open.filter((t) => t.url && isWorkUrl(t.url, settings, blocked)) };
+}
+
+/** Closes every work tab, and keeps the addresses so they can be opened again. */
+export async function closeWorkTabs(now = Date.now()) {
+  const { hiddenTabs } = await chrome.storage.local.get(['hiddenTabs']);
+  const { open, work } = await findWorkTabs();
+  if (!work.length) return 0;
+  const tabs = work.map((t) => ({ url: t.url, windowId: t.windowId, pinned: !!t.pinned }));
+  await chrome.storage.local.set({ closedTabs: { tabs, at: now } });
+  // Chrome should not be left with no window at all.
+  if (work.length === open.length) await chrome.windows.create({});
+  await chrome.tabs.remove(work.map((t) => t.id));
+  if (hiddenTabs) await chrome.storage.local.remove('hiddenTabs');
+  return tabs.length;
+}
+
+/** Opens the tabs from the last close again, skipping any that are already open. */
+export async function reopenWorkTabs() {
+  const { closedTabs } = await chrome.storage.local.get(['closedTabs']);
+  if (!closedTabs) return 0;
+  const { open } = await findWorkTabs();
+  const windows = new Set(open.map((t) => t.windowId));
+  for (const t of closedTabs.tabs) {
+    if (open.some((o) => o.url === t.url)) continue;
+    await chrome.tabs.create({ url: t.url, pinned: t.pinned, active: false, ...(windows.has(t.windowId) ? { windowId: t.windowId } : {}) });
+  }
+  await chrome.storage.local.remove('closedTabs');
+  return closedTabs.tabs.length;
+}
+
+/**
+ * Moves every work tab into a window of its own and minimizes it. Chrome has
+ * no way to make a tab invisible, and moving keeps the page as it was, so
+ * nothing you were typing is lost. hiddenTabs remembers where each one goes.
+ */
+export async function hideWorkTabs() {
+  if ((await chrome.storage.local.get(['hiddenTabs'])).hiddenTabs) return 0;
+  const { open, work } = await findWorkTabs();
+  if (!work.length) return 0;
+  const ids = new Set(work.map((t) => t.id));
+
+  // A window with nothing left would close, so it gets a new tab first.
+  const fillers = [];
+  for (const id of new Set(work.map((t) => t.windowId))) {
+    if (open.every((t) => t.windowId !== id || ids.has(t.id))) fillers.push((await chrome.tabs.create({ windowId: id })).id);
+  }
+  const tabs = work.map((t) => ({ id: t.id, windowId: t.windowId, index: t.index, pinned: !!t.pinned, url: t.url }));
+  const home = await chrome.windows.create({ focused: false });
+  // Saved before anything moves, so a tab can always be brought back.
+  await chrome.storage.local.set({ hiddenTabs: { windowId: home.id, tabs, fillers, count: tabs.length } });
+
+  // A tab group that is all work moves in one piece and keeps its name.
+  const whole = new Set(work.map((t) => t.groupId).filter((g) => g !== undefined && g !== NO_GROUP && open.every((t) => t.groupId !== g || ids.has(t.id))));
+  for (const g of whole) await chrome.tabGroups.move(g, { windowId: home.id, index: -1 });
+  for (const t of work) if (!whole.has(t.groupId)) await chrome.tabs.move(t.id, { windowId: home.id, index: -1 });
+  await Promise.all(home.tabs.map((t) => chrome.tabs.remove(t.id).catch(() => {})));
+  await chrome.windows.update(home.id, { state: 'minimized' });
+  return tabs.length;
+}
+
+/**
+ * Puts the hidden tabs back in their windows, in order. One whose window is
+ * gone goes to the window you are using. One that is no longer open, say
+ * after Chrome restarted, is opened again from its address.
+ */
+export async function showWorkTabs() {
+  const { hiddenTabs } = await chrome.storage.local.get(['hiddenTabs']);
+  if (!hiddenTabs) return 0;
+  const windows = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
+  const open = windows.filter((w) => !w.incognito).flatMap((w) => w.tabs);
+  // Tab numbers start over when Chrome restarts, so the hidden window's tabs
+  // are only trusted if they are still together in it.
+  const mine = new Map(open.filter((t) => t.windowId === hiddenTabs.windowId && hiddenTabs.tabs.some((h) => h.id === t.id)).map((t) => [t.id, t]));
+  const others = windows.filter((w) => !w.incognito && w.id !== hiddenTabs.windowId);
+  const here = others.find((w) => w.focused) || others[0];
+  if (!here) {
+    // Only the hidden window is left, so just show it.
+    await chrome.windows.update(hiddenTabs.windowId, { state: 'normal', focused: true }).catch(() => {});
+  }
+  const moved = new Set();
+  for (const h of [...hiddenTabs.tabs].sort((a, b) => a.index - b.index)) {
+    const tab = mine.get(h.id);
+    if (!tab) {
+      if (!open.some((t) => t.url === h.url)) await chrome.tabs.create({ url: h.url, active: false, ...(here ? { windowId: here.id } : {}) });
+      continue;
+    }
+    if (!here) continue;
+    const known = others.some((w) => w.id === h.windowId);
+    const to = { windowId: known ? h.windowId : here.id, index: known ? h.index : -1 };
+    if (tab.groupId !== undefined && tab.groupId !== NO_GROUP) {
+      if (!moved.has(tab.groupId)) {
+        moved.add(tab.groupId);
+        await chrome.tabGroups.move(tab.groupId, to).catch(() => chrome.tabGroups.move(tab.groupId, { ...to, index: -1 }));
+      }
+      continue;
+    }
+    await chrome.tabs.move(h.id, to).catch(() => chrome.tabs.move(h.id, { ...to, index: -1 }));
+    if (h.pinned) await chrome.tabs.update(h.id, { pinned: true });
+  }
+  for (const id of hiddenTabs.fillers || []) {
+    const tab = await chrome.tabs.get(id).catch(() => null);
+    if (tab && /^chrome:\/\/(newtab|new-tab-page)/.test(tab.url || '')) await chrome.tabs.remove(id);
+  }
+  await chrome.storage.local.remove('hiddenTabs');
+  return hiddenTabs.count;
+}
+
+// What the popup's buttons ask for.
+const WORK_TABS = { 'hide-work': () => hideWorkTabs(), 'show-work': () => showWorkTabs(), 'close-work': () => closeWorkTabs(), 'reopen-work': () => reopenWorkTabs() };
+
 /** Asks the hub for the status, saves it and updates the block. */
 export async function poll(refresh = false) {
   const stored = await chrome.storage.local.get(['hubUrl', 'apiKey', 'settings']);
@@ -581,11 +703,22 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
       startBreak().then(sendResponse);
       return true;
     }
+    if (msg && Object.hasOwn(WORK_TABS, msg.type)) {
+      WORK_TABS[msg.type]().then((count) => sendResponse({ count }), (err) => sendResponse({ error: String((err && err.message) || err) }));
+      return true;
+    }
     if (msg && msg.type === 'end-break') {
       endBreak().then(sendResponse);
       return true;
     }
     return false;
+  });
+  // Chrome's permission question can close the popup before it hears the answer.
+  chrome.permissions.onAdded.addListener(async (added) => {
+    if (!(added.permissions || []).includes('tabs')) return;
+    const { workTabsAsked: asked } = await chrome.storage.local.get(['workTabsAsked']);
+    await chrome.storage.local.remove('workTabsAsked');
+    if (asked && Date.now() - asked.at < 2 * 60000 && Object.hasOwn(WORK_TABS, asked.type)) WORK_TABS[asked.type]().catch(() => {});
   });
   chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
     const url = updatedAddress(info, tab);
