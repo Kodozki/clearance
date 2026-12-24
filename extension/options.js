@@ -1,8 +1,9 @@
 import {
   isValidHubUrl, canvasOrigin, cleanSettings, HUB_TEMPLATE_URL, cleanSites, siteFromInput, siteOrigins, rankHistory, MAX_SITES,
   parseProject, projectOrigins, MAX_PROJECTS, suggestProjects, cleanHosts, cleanBreakMinutes,
-  GOAL_TYPES, MAX_GOALS, goalUser, goalKey,
+  GOAL_TYPES, MAX_GOALS, goalUser, goalKey, breakInfo, clockLabel,
 } from './lib.js';
+import { getState, onStateChange, renderItems, renderStreak, timeLabel } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,6 +14,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('hubUrl').value = hubUrl || '';
   $('apiKey').value = apiKey || '';
   showHub(!!(hubUrl && apiKey));
+  if (!(hubUrl && apiKey)) $('setup').append($('p-hub'));
   $('canvasUrl').value = s.canvasUrl.replace(/^https:\/\//, '');
   $('schoolDomain').value = s.schoolDomain;
   $('ignoreSenders').value = s.ignoreSenders.join(', ');
@@ -32,8 +34,62 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('workSites').value = s.workSites.join(', ');
   $('notWorkSites').value = s.notWorkSites.join(', ');
   renderWorkToday(projectProgress);
+  showStates();
   showDraft();
 });
+
+/* ---------- the screen itself ---------- */
+
+/** Marks each window with whether that check is on, going by what is filled in. */
+function showStates() {
+  const filled = (id) => $(id).value.trim() !== '';
+  const count = (id) => $(id).children.length;
+  const states = {
+    sites: sites.length || '',
+    goals: count('goals') || '',
+    projects: count('projects') || '',
+    todo: $('tasks').checked,
+    work: Number($('workMinutes').value) > 0,
+    canvas: filled('canvasUrl'),
+    email: filled('schoolDomain') || $('replies').checked,
+    linkedin: $('linkedin').checked,
+    break: Number($('breakMinutes').value) > 0,
+    free: filled('freeAfter'),
+  };
+  for (const [name, on] of Object.entries(states)) {
+    const panel = $('p-' + name);
+    panel.classList.toggle('on', !!on);
+    panel.querySelector('.state').textContent = !on ? 'Off' : on === true ? 'On' : String(on);
+  }
+}
+for (const type of ['input', 'change']) document.querySelector('main').addEventListener(type, showStates);
+for (const id of ['sites', 'goals', 'projects']) new MutationObserver(showStates).observe($(id), { childList: true });
+
+/** The first window: the same answer the popup gives. */
+function showNow(state) {
+  const status = state.status || {};
+  const rest = breakInfo(state);
+  const items = state.configured && !status.freeAfter ? status.items || [] : [];
+  let look = ['clear', 'Clear', 'Everything on your list is handled.'];
+  if (!state.configured) look = ['setup', 'Not set up', 'Connect your hub to start.'];
+  else if (rest.on) look = ['clear', 'On break', 'Your sites are open until ' + timeLabel(rest.until) + '.'];
+  else if (status.freeAfter) look = ['clear', 'Free time', 'Nothing blocks after ' + clockLabel(status.freeAfter) + '.'];
+  else if (status.blocked) look = ['blocked', 'Blocked', 'Handle these and your sites open again.'];
+  $('p-status').className = 'panel ' + look[0];
+  $('p-status').querySelector('.state').textContent = look[1];
+  $('nowText').textContent = look[2];
+  renderStreak($('nowStreak'), state.configured ? status.streak : null);
+  $('nowItems').replaceChildren();
+  if (items.length) renderItems($('nowItems'), items, 3);
+}
+getState().then(showNow);
+onStateChange(() => getState().then(showNow));
+
+function tick() {
+  $('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+}
+tick();
+setInterval(tick, 1000);
 
 /* ---------- work time ---------- */
 
@@ -326,6 +382,7 @@ $('addProject').addEventListener('click', () => {
 /** Connected: hide the steps and show the key for the iPhone. */
 function showHub(connected) {
   $('hubSteps').classList.toggle('hidden', connected);
+  $('hubIntro').classList.toggle('hidden', connected);
   $('hubConnected').classList.toggle('hidden', !connected);
   $('keyRow').classList.toggle('hidden', !connected && !$('apiKey').value);
 }
@@ -366,7 +423,7 @@ $('connect').addEventListener('click', async () => {
   $('apiKey').value = reply.key;
   await chrome.storage.local.set({ hubUrl, apiKey: reply.key });
   showHub(true);
-  connectMessage('Connected. Pick what to check below, then click Save and test.', true);
+  connectMessage('Connected. Pick what to check, then click Save and test.', true);
 });
 
 /* ---------- blocked sites ---------- */
@@ -510,7 +567,7 @@ $('save').addEventListener('click', async () => {
   const domain = $('schoolDomain').value.trim().replace(/^@/, '').toLowerCase();
   const { goals, applications, error: goalError } = readGoals();
   if (!isValidHubUrl(hubUrl)) return show('The hub URL should be a script.google.com link ending in /exec.', false);
-  if (!apiKey) return show('Connect your hub first, at the top of this page.', false);
+  if (!apiKey) return show('Connect your hub first, under Your hub.', false);
   if (canvasUrl === null) return show('That Canvas address does not look right. Try something like canvas.yourschool.edu.', false);
   if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) return show('The email ending should look like yourschool.edu or yourcompany.com.', false);
   if (goalError) return show(goalError, false);

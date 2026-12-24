@@ -5,13 +5,68 @@
   <title>Clearance settings</title>
   <link rel="stylesheet" href="styles.css">
   <style>
-    main { max-width: 560px; margin: 0 auto; padding: 56px 28px 64px; }
-    h1 { font-size: 34px; }
-    h2 {
-      font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
-      margin: 36px 0 0; padding-top: 10px; border-top: 1px solid var(--accent); color: var(--accent-hot);
+    /* A control room: windows over the whole screen, between two fixed bars. */
+    html { scroll-padding: 80px 0; }
+    body { padding: 0 26px; }
+    /* frame down both sides of the screen */
+    body::before {
+      content: ''; position: fixed; inset: 0 9px; pointer-events: none;
+      border: solid var(--line); border-width: 0 1px;
+      background:
+        linear-gradient(var(--accent), var(--accent)) left 22% / 3px 17vh no-repeat,
+        linear-gradient(var(--accent), var(--accent)) right 74% / 3px 9vh no-repeat;
     }
-    main > p { color: var(--muted); margin: 10px 0 0; max-width: 50ch; }
+    .hud { position: sticky; z-index: 2; display: flex; align-items: center; gap: 24px; background: var(--bg); }
+    header.hud { top: 0; padding: 13px 0 11px; border-bottom: 1px solid var(--accent); }
+    header.hud::after { content: ''; position: absolute; left: 0; bottom: -4px; width: 180px; height: 4px; background: var(--accent); }
+    header.hud p { margin: 0; color: var(--muted); font-size: 13px; }
+    footer.hud { bottom: 0; padding: 11px 0; border-top: 1px solid var(--accent); min-height: 58px; }
+    footer.hud::after { content: ''; position: absolute; right: 0; top: -4px; width: 180px; height: 4px; background: var(--accent); }
+    h1 { font-size: 26px; line-height: 1.1; }
+    main { padding: 24px 0 30px; }
+    .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; align-items: start; }
+    .col { display: grid; gap: 18px; min-width: 0; }
+    #setup:not(:empty) { margin-bottom: 18px; }
+
+    /* One window. The bar on top is bright when that check is on. */
+    .panel { --bar: var(--line); position: relative; min-width: 0; background: #1d172e; border-top: 7px solid var(--bar); border-bottom: 1px solid var(--bar); }
+    /* folded corner */
+    .panel::before { content: ''; position: absolute; top: 0; right: 0; width: 16px; height: 16px; background: linear-gradient(to top right, transparent 50%, var(--bar) 50%); opacity: 0.55; }
+    .panel::after { content: ''; position: absolute; left: 0; bottom: 0; width: 62%; height: 4px; background: var(--bar); }
+    .panel.on, #p-hub, #p-status { --bar: var(--accent); }
+    #p-status.blocked { --bar: var(--red); }
+    #p-status.clear { --bar: var(--green); }
+    #p-status.setup { --bar: var(--amber); }
+    .panel h2 { display: flex; align-items: baseline; gap: 10px; padding: 12px 24px 0 16px; font-size: 17px; line-height: 1.2; }
+    .panel .state { margin-left: auto; font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); }
+    .panel.on .state { color: var(--accent-hot); }
+    #p-status .state { color: var(--bar); }
+    .inside { padding: 10px 16px 20px; }
+    .inside > :first-child { margin-top: 0; }
+    .clock { border: 1px solid var(--bar); color: var(--bar); font: 700 clamp(30px, 3.1vw, 52px)/1 var(--display); letter-spacing: 0.05em; text-align: center; padding: 14px 6px 12px; font-variant-numeric: tabular-nums; }
+    .streak { color: var(--muted); font-size: 12.5px; margin-top: 12px; }
+    .streak:empty { display: none; }
+    .streak .label { color: var(--amber); font-weight: 700; margin-right: 4px; }
+    .now { margin: 12px 0 0; }
+    #nowItems { margin-top: 10px; }
+    #nowItems:empty { display: none; }
+    /* Until the hub is connected its three steps run across the top. */
+    #setup .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 34px; }
+    #setup .addrow { max-width: 760px; }
+
+    @media (max-width: 1240px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 720px) {
+      body { padding: 0 20px; }
+      .board, #setup .steps { grid-template-columns: minmax(0, 1fr); }
+      header.hud p { display: none; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .panel { animation: open 0.28s ease-out backwards; }
+      .col:nth-child(2) .panel { animation-delay: 0.05s; }
+      .col:nth-child(3) .panel { animation-delay: 0.1s; }
+      .col:nth-child(4) .panel { animation-delay: 0.15s; }
+      @keyframes open { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+    }
     .hint { display: block; font-size: 12.5px; color: var(--muted); margin: 5px 0 0; }
     label { display: block; font-weight: 600; margin: 18px 0 6px; }
     input[type=text], input[type=password], input[type=number], input[type=time] {
@@ -23,16 +78,17 @@
     input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
     input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
     label.check { display: flex; gap: 10px; align-items: center; }
-    .row { display: flex; gap: 14px; align-items: center; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); }
     .ok { color: var(--green); font-size: 13px; }
-    .projects { list-style: none; padding: 0; margin: 14px 0 12px; display: grid; gap: 10px; }
-    .projects li { border: 1px solid var(--line); background: var(--card); padding: 12px; display: grid; gap: 8px; }
+    .projects { list-style: none; padding: 0; margin: 14px 0 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .projects:empty { display: none; }
+    .projects li { border: 1px solid var(--line); background: var(--card); padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .projects .goalrow { flex-wrap: wrap; }
     .projects .prow, .projects .goalrow { display: flex; gap: 8px; align-items: center; }
     .projects .kind { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
     .projects .kind.bad { color: var(--red, #e5484d); }
     .projects select { font: inherit; padding: 7px 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
     .projects input[type=text] { background: var(--bg); }
-    .projects input[type=number] { width: 80px; background: var(--bg); }
+    .projects input[type=number] { width: 62px; background: var(--bg); }
     .projects .remove { padding: 6px 10px; }
     .projects .gtitle { flex: 1; font-weight: 600; color: var(--ink); }
     .projects .hint { margin: 0; }
@@ -50,8 +106,8 @@
     .sites li.empty { border-style: dashed; color: var(--muted); padding-right: 10px; }
     .sites button { padding: 0 6px; font-size: 14px; line-height: 18px; background: none; border: none; color: var(--muted); clip-path: none; }
     .sites button:hover { color: var(--red); background: none; }
-    .addrow { display: flex; gap: 10px; margin-top: 14px; }
-    .addrow input { flex: 1; }
+    .addrow { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .addrow input { flex: 1 1 140px; min-width: 0; }
     .suggest { margin-top: 22px; }
     .suggestions { list-style: none; padding: 0; margin: 14px 0 12px; border-top: 1px solid var(--line); }
     .suggestions li { border-bottom: 1px solid var(--line); }
@@ -71,168 +127,222 @@
   </style>
 </head>
 <body>
+  <header class="hud">
+    <h1>Clearance</h1>
+    <p>Your blocked sites stay closed until everything you turn on here is handled. Leave a box empty to skip that check.</p>
+  </header>
   <main>
-    <h1>Clearance settings</h1>
-    <p>Your blocked sites stay closed until everything you turn on below is handled. Leave a box empty to skip that check.</p>
+    <div id="setup"></div>
+    <div class="board">
+      <div class="col">
+        <section class="panel" id="p-status">
+          <h2>Right now<span class="state"></span></h2>
+          <div class="inside">
+            <div class="clock" id="clock"></div>
+            <div class="streak" id="nowStreak"></div>
+            <p class="now" id="nowText"></p>
+            <ul class="items" id="nowItems"></ul>
+          </div>
+        </section>
+        <section class="panel" id="p-sites">
+          <h2>Blocked sites<span class="state"></span></h2>
+          <div class="inside">
+          <ul class="sites" id="sites"></ul>
+          <div class="addrow">
+            <input type="text" id="newSite" placeholder="reddit.com" autocomplete="off" spellcheck="false">
+            <button id="addSite">Add</button>
+          </div>
+          <p class="hint">Subdomains count too, so youtube.com also covers m.youtube.com. Changes here save right away.</p>
+          <p class="error hidden" id="siteError"></p>
 
-    <h2>Your hub</h2>
-    <p class="hint" style="margin-top:12px">The hub is a small free script in your own Google account. It checks your Gmail and Google Tasks and keeps the list. Setting it up takes about 3 minutes.</p>
-    <ol class="steps" id="hubSteps">
-      <li>
-        <strong>Copy the hub to your Google account.</strong>
-        <button id="openTemplate">Open the hub template</button>
-        <span class="hint">On the page that opens, click <b>Make a copy</b> (the icon with two pages, top right). Your copy opens in a new tab.</span>
-      </li>
-      <li>
-        <strong>Turn it on.</strong>
-        <span class="hint">In your copy, click <b>Deploy</b>, then <b>New deployment</b>, then <b>Deploy</b>. Click <b>Authorize access</b>. Google warns that it hasn't checked the app, because you made it: click <b>Advanced</b> if you see it, then <b>Go to Copy of Clearance hub (unsafe)</b>. Tick <b>Select all</b> and click <b>Continue</b>. When it says the deployment is ready, click <b>Copy</b> under Web app URL.</span>
-      </li>
-      <li>
-        <strong>Connect.</strong>
-        <span class="hint">Paste the URL below and click Connect.</span>
-      </li>
-    </ol>
-    <p class="ok hidden" id="hubConnected">Connected to your hub.</p>
-    <label for="hubUrl">Hub web app URL</label>
-    <div class="addrow">
-      <input type="text" id="hubUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
-      <button id="connect">Connect</button>
-    </div>
-    <p class="hidden" id="connectResult"></p>
-    <div id="keyRow" class="hidden">
-      <label for="apiKey">API key</label>
-      <input type="password" id="apiKey" autocomplete="off" spellcheck="false">
-      <p class="hint" id="keyHint">You need this for the iPhone Shortcut. Click the box and press Cmd+A, then Cmd+C to copy it.</p>
-    </div>
-
-    <h2>Blocked sites</h2>
-    <ul class="sites" id="sites"></ul>
-    <div class="addrow">
-      <input type="text" id="newSite" placeholder="reddit.com" autocomplete="off" spellcheck="false">
-      <button id="addSite">Add</button>
-    </div>
-    <p class="hint">Subdomains count too, so youtube.com also covers m.youtube.com. Changes here save right away.</p>
-    <p class="error hidden" id="siteError"></p>
-
-    <div class="suggest">
-      <button id="suggest">Suggest from my history</button>
-      <p class="hint">Looks at the last 30 days of Chrome history and lists the sites you visit most. It stays on this computer.</p>
-      <ul class="suggestions hidden" id="suggestions"></ul>
-      <button class="primary hidden" id="addChecked">Add checked sites</button>
-    </div>
-
-    <h2>To-do list</h2>
-    <label class="check"><input type="checkbox" id="tasks"> Block until today's Google Tasks are done</label>
-    <p class="hint">Uses Google Tasks in the hub's Google account, the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks due today or earlier block until you check them off. Tasks with no date never block.</p>
-
-    <h2>Daily goals</h2>
-    <p class="hint">Block until you've done a set amount of something today. Pick from the list, or make your own for any other site.</p>
-    <ul class="projects" id="goals"></ul>
-    <label for="addGoal">Add a goal</label>
-    <select id="addGoal" class="picker">
-      <option value="">Choose one…</option>
-      <optgroup label="Coding">
-        <option value="leetcode">LeetCode problems</option>
-        <option value="codeforces">Codeforces problems</option>
-        <option value="hackerrank">HackerRank challenges</option>
-        <option value="codewars">Codewars kata</option>
-        <option value="atcoder">AtCoder problems</option>
-        <option value="github">GitHub pushes</option>
-        <option value="gitlab">GitLab pushes</option>
-      </optgroup>
-      <optgroup label="Studying">
-        <option value="anki">Anki cards</option>
-        <option value="duolingo">Duolingo lesson</option>
-        <option value="time" data-name="Khan Academy" data-url="https://www.khanacademy.org">Time on Khan Academy</option>
-        <option value="time" data-name="Quizlet" data-url="https://quizlet.com">Time on Quizlet</option>
-        <option value="time" data-name="Coursera" data-url="https://www.coursera.org">Time on Coursera</option>
-        <option value="time" data-name="Overleaf" data-url="https://www.overleaf.com">Time on Overleaf</option>
-      </optgroup>
-      <optgroup label="Job search">
-        <option value="applications">Job applications</option>
-        <option value="sentmail">Networking emails</option>
-        <option value="time" data-name="Handshake" data-url="https://joinhandshake.com">Time on Handshake</option>
-      </optgroup>
-      <optgroup label="Make your own">
-        <option value="finish">Finish something on any site</option>
-        <option value="time">Time on any site</option>
-        <option value="gotmail">Emails with a phrase you pick</option>
-      </optgroup>
-    </select>
-    <p class="hint">Everything here is counted for you, so there is no box to tick. Counts start over at midnight. For a site that is not listed, open the page it shows when you finish something, click the Clearance icon, then <b>Count this page</b>.</p>
-
-    <h2>Work time</h2>
-    <label for="workMinutes">Minutes of work each day</label>
-    <input type="number" id="workMinutes" min="0" max="720" step="15">
-    <p class="hint">Counts time on work sites in Chrome, with nothing to set up. Google Docs, Figma, GitHub, Notion, Canvas, school sites and a few hundred other work tools count. Your blocked sites never do. Time only counts while the site is the tab in front and you are active. 0 turns this off.</p>
-    <div class="hidden" id="workToday">
-      <p class="hint" id="workTodayTitle"></p>
-      <ul class="worklist" id="workList"></ul>
-    </div>
-    <p class="hint">The popup's <b>Hide work tabs</b> and <b>Close work tabs</b> buttons use the same list of work sites, even with this set to 0. Job postings, applications and LinkedIn count too. The two boxes below change it.</p>
-    <label for="workSites">Also counts as work</label>
-    <input type="text" id="workSites" placeholder="intranet.yourcompany.com, mytool.io" autocomplete="off" spellcheck="false">
-    <label for="notWorkSites">Never counts as work</label>
-    <input type="text" id="notWorkSites" placeholder="mail.google.com" autocomplete="off" spellcheck="false">
-    <p class="hint">Separated by commas. Subdomains count too.</p>
-
-    <h2>Projects</h2>
-    <p class="hint">Block until you have worked on something today. Paste a link to a Figma file, a Google Doc, Sheet or Slides, a GitHub repo, or any other site you work in.</p>
-    <ul class="projects" id="projects"></ul>
-    <div class="addrow">
-      <button id="addProject">Add a project</button>
-      <button id="suggestProjects">Suggest from my history</button>
-    </div>
-    <ul class="suggestions hidden" id="projectSuggestions"></ul>
-    <button class="primary hidden" id="addSuggested">Add checked projects</button>
-    <p class="hint">Time counts only while the project is the tab in front, Chrome is the app in front, and you have used the mouse or keyboard in the last 2 minutes. "Any change today" also sees work done in the Figma desktop app.</p>
-    <div class="hidden" id="figmaRow">
-      <label for="figmaToken">Figma access token</label>
-      <input type="password" id="figmaToken" autocomplete="off" spellcheck="false" placeholder="figd_…">
-      <p class="hint">In Figma, open Settings, then Security, then Generate new token. Give it read access to File versions and Current user. It stays in this browser.</p>
-    </div>
-    <div class="hidden" id="githubRow">
-      <label for="githubUser">GitHub username</label>
-      <input type="text" id="githubUser" autocomplete="off" spellcheck="false">
-      <label for="githubToken">GitHub token (only for private repos)</label>
-      <input type="password" id="githubToken" autocomplete="off" spellcheck="false">
-      <p class="hint">Counts pushes you made today to any branch. For a private repo, make a fine-grained token on GitHub with read access to it. It stays in this browser.</p>
-    </div>
-
-    <h2>Email</h2>
-    <label for="schoolDomain">Email ending to keep up with</label>
-    <input type="text" id="schoolDomain" placeholder="yourschool.edu or yourcompany.com" autocomplete="off" spellcheck="false">
-    <p class="hint">Blocks for unread mail from this domain in the last 3 days, like your school or your coworkers. Mail from noreply addresses never counts.</p>
-    <label for="ignoreSenders">Senders to ignore</label>
-    <input type="text" id="ignoreSenders" placeholder="news@yourschool.edu, bulkmail.yourcompany.com" autocomplete="off" spellcheck="false">
-    <p class="hint">Mass mail that should not block, separated by commas.</p>
-    <label class="check"><input type="checkbox" id="replies"> Block until people I've emailed before get a reply</label>
-    <p class="hint">Checks the hub's Gmail for conversations from the last week where the other person wrote last. Reply to clear one, or archive it if it needs no answer. Opening it is not enough. Ads and people you have never written to do not count.</p>
-
-    <h2>Canvas (for students)</h2>
-    <label for="canvasUrl">Canvas address</label>
-    <input type="text" id="canvasUrl" placeholder="canvas.yourschool.edu" autocomplete="off" spellcheck="false">
-    <p class="hint">The address you see when you open Canvas. Blocks for anything due in the next 48 hours that you have not turned in. Leave it empty if you are not in school.</p>
-
-    <h2>LinkedIn</h2>
-    <label class="check"><input type="checkbox" id="linkedin"> Block until LinkedIn messages are answered</label>
-    <p class="hint">Uses your LinkedIn login in Chrome. Counts conversations from the last week where the other person wrote last. Reply, react to their message, or archive it to clear one. Sponsored messages never count.</p>
-
-    <h2>Break</h2>
-    <label for="breakMinutes">Minutes for your daily break</label>
-    <input type="number" id="breakMinutes" min="0" max="120" step="1">
-    <p class="hint">Once a day, the break button in the popup or on the blocked page opens your sites for this long. Then they close again, even mid-video. 0 turns breaks off.</p>
-
-    <h2>Free time</h2>
-    <label for="freeAfter">Stop blocking after</label>
-    <input type="time" id="freeAfter">
-    <p class="hint">From this time until 6 AM nothing blocks, even if your list is not done. Leave it empty to block all day.</p>
-
-    <div class="row">
-      <button class="primary" id="save">Save and test</button>
-      <span id="result"></span>
+          <div class="suggest">
+            <button id="suggest">Suggest from my history</button>
+            <p class="hint">Looks at the last 30 days of Chrome history and lists the sites you visit most. It stays on this computer.</p>
+            <ul class="suggestions hidden" id="suggestions"></ul>
+            <button class="primary hidden" id="addChecked">Add checked sites</button>
+          </div>
+          </div>
+        </section>
+        <section class="panel" id="p-hub">
+          <h2>Your hub</h2>
+          <div class="inside">
+          <p class="hint" id="hubIntro">The hub is a small free script in your own Google account. It checks your Gmail and Google Tasks and keeps the list. Setting it up takes about 3 minutes.</p>
+          <ol class="steps" id="hubSteps">
+            <li>
+              <strong>Copy the hub to your Google account.</strong>
+              <button id="openTemplate">Open the hub template</button>
+              <span class="hint">On the page that opens, click <b>Make a copy</b> (the icon with two pages, top right). Your copy opens in a new tab.</span>
+            </li>
+            <li>
+              <strong>Turn it on.</strong>
+              <span class="hint">In your copy, click <b>Deploy</b>, then <b>New deployment</b>, then <b>Deploy</b>. Click <b>Authorize access</b>. Google warns that it hasn't checked the app, because you made it: click <b>Advanced</b> if you see it, then <b>Go to Copy of Clearance hub (unsafe)</b>. Tick <b>Select all</b> and click <b>Continue</b>. When it says the deployment is ready, click <b>Copy</b> under Web app URL.</span>
+            </li>
+            <li>
+              <strong>Connect.</strong>
+              <span class="hint">Paste the URL below and click Connect.</span>
+            </li>
+          </ol>
+          <p class="ok hidden" id="hubConnected">Connected to your hub.</p>
+          <label for="hubUrl">Hub web app URL</label>
+          <div class="addrow">
+            <input type="text" id="hubUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
+            <button id="connect">Connect</button>
+          </div>
+          <p class="hidden" id="connectResult"></p>
+          <div id="keyRow" class="hidden">
+            <label for="apiKey">API key</label>
+            <input type="password" id="apiKey" autocomplete="off" spellcheck="false">
+            <p class="hint" id="keyHint">You need this for the iPhone Shortcut. Click the box and press Cmd+A, then Cmd+C to copy it.</p>
+          </div>
+          </div>
+        </section>
+      </div>
+      <div class="col">
+        <section class="panel" id="p-goals">
+          <h2>Daily goals<span class="state"></span></h2>
+          <div class="inside">
+          <p class="hint">Block until you've done a set amount of something today.</p>
+          <ul class="projects" id="goals"></ul>
+          <label for="addGoal">Add a goal</label>
+          <select id="addGoal" class="picker">
+            <option value="">Choose one…</option>
+            <optgroup label="Coding">
+              <option value="leetcode">LeetCode problems</option>
+              <option value="codeforces">Codeforces problems</option>
+              <option value="hackerrank">HackerRank challenges</option>
+              <option value="codewars">Codewars kata</option>
+              <option value="atcoder">AtCoder problems</option>
+              <option value="github">GitHub pushes</option>
+              <option value="gitlab">GitLab pushes</option>
+            </optgroup>
+            <optgroup label="Studying">
+              <option value="anki">Anki cards</option>
+              <option value="duolingo">Duolingo lesson</option>
+              <option value="time" data-name="Khan Academy" data-url="https://www.khanacademy.org">Time on Khan Academy</option>
+              <option value="time" data-name="Quizlet" data-url="https://quizlet.com">Time on Quizlet</option>
+              <option value="time" data-name="Coursera" data-url="https://www.coursera.org">Time on Coursera</option>
+              <option value="time" data-name="Overleaf" data-url="https://www.overleaf.com">Time on Overleaf</option>
+            </optgroup>
+            <optgroup label="Job search">
+              <option value="applications">Job applications</option>
+              <option value="sentmail">Networking emails</option>
+              <option value="time" data-name="Handshake" data-url="https://joinhandshake.com">Time on Handshake</option>
+            </optgroup>
+            <optgroup label="Make your own">
+              <option value="finish">Finish something on any site</option>
+              <option value="time">Time on any site</option>
+              <option value="gotmail">Emails with a phrase you pick</option>
+            </optgroup>
+          </select>
+          <p class="hint">Counted for you, starting over at midnight. For a site that is not listed, open the page it shows when you finish, click the Clearance icon, then <b>Count this page</b>.</p>
+          </div>
+        </section>
+        <section class="panel" id="p-projects">
+          <h2>Projects<span class="state"></span></h2>
+          <div class="inside">
+          <p class="hint">Block until you have worked on something today. Paste a link to a Figma file, a Google Doc, Sheet or Slides, a GitHub repo, or any other site you work in.</p>
+          <ul class="projects" id="projects"></ul>
+          <div class="addrow">
+            <button id="addProject">Add a project</button>
+            <button id="suggestProjects">Suggest from my history</button>
+          </div>
+          <ul class="suggestions hidden" id="projectSuggestions"></ul>
+          <button class="primary hidden" id="addSuggested">Add checked projects</button>
+          <p class="hint">Time counts while the project is the tab in front and you are active. "Any change today" also sees the Figma desktop app.</p>
+          <div class="hidden" id="figmaRow">
+            <label for="figmaToken">Figma access token</label>
+            <input type="password" id="figmaToken" autocomplete="off" spellcheck="false" placeholder="figd_…">
+            <p class="hint">In Figma, open Settings, then Security, then Generate new token. Give it read access to File versions and Current user. It stays in this browser.</p>
+          </div>
+          <div class="hidden" id="githubRow">
+            <label for="githubUser">GitHub username</label>
+            <input type="text" id="githubUser" autocomplete="off" spellcheck="false">
+            <label for="githubToken">GitHub token (only for private repos)</label>
+            <input type="password" id="githubToken" autocomplete="off" spellcheck="false">
+            <p class="hint">Counts pushes you made today to any branch. For a private repo, make a fine-grained token on GitHub with read access to it. It stays in this browser.</p>
+          </div>
+          </div>
+        </section>
+      </div>
+      <div class="col">
+        <section class="panel" id="p-work">
+          <h2>Work time<span class="state"></span></h2>
+          <div class="inside">
+          <label for="workMinutes">Minutes of work each day</label>
+          <input type="number" id="workMinutes" min="0" max="720" step="15">
+          <p class="hint">Counts time on Google Docs, Figma, GitHub, school sites and a few hundred other work sites, while the tab is in front and you are active. 0 turns this off.</p>
+          <div class="hidden" id="workToday">
+            <p class="hint" id="workTodayTitle"></p>
+            <ul class="worklist" id="workList"></ul>
+          </div>
+          <p class="hint"><b>Hide work tabs</b> and <b>Close work tabs</b> in the popup use the same sites, plus LinkedIn. Change the list here:</p>
+          <label for="workSites">Also counts as work</label>
+          <input type="text" id="workSites" placeholder="intranet.yourcompany.com, mytool.io" autocomplete="off" spellcheck="false">
+          <label for="notWorkSites">Never counts as work</label>
+          <input type="text" id="notWorkSites" placeholder="mail.google.com" autocomplete="off" spellcheck="false">
+          <p class="hint">Separated by commas. Subdomains count too.</p>
+          </div>
+        </section>
+        <section class="panel" id="p-canvas">
+          <h2>Canvas (for students)<span class="state"></span></h2>
+          <div class="inside">
+          <label for="canvasUrl">Canvas address</label>
+          <input type="text" id="canvasUrl" placeholder="canvas.yourschool.edu" autocomplete="off" spellcheck="false">
+          <p class="hint">The address you see when you open Canvas. Blocks for anything due in the next 48 hours that you have not turned in. Leave it empty if you are not in school.</p>
+          </div>
+        </section>
+        <section class="panel" id="p-break">
+          <h2>Break<span class="state"></span></h2>
+          <div class="inside">
+          <label for="breakMinutes">Minutes for your daily break</label>
+          <input type="number" id="breakMinutes" min="0" max="120" step="1">
+          <p class="hint">Once a day, the break button in the popup or on the blocked page opens your sites for this long. Then they close again, even mid-video. 0 turns breaks off.</p>
+          </div>
+        </section>
+      </div>
+      <div class="col">
+        <section class="panel" id="p-email">
+          <h2>Email<span class="state"></span></h2>
+          <div class="inside">
+          <label for="schoolDomain">Email ending to keep up with</label>
+          <input type="text" id="schoolDomain" placeholder="yourschool.edu or yourcompany.com" autocomplete="off" spellcheck="false">
+          <p class="hint">Blocks for unread mail from this domain in the last 3 days, like your school or your coworkers. Mail from noreply addresses never counts.</p>
+          <label for="ignoreSenders">Senders to ignore</label>
+          <input type="text" id="ignoreSenders" placeholder="news@yourschool.edu, bulkmail.yourcompany.com" autocomplete="off" spellcheck="false">
+          <p class="hint">Mass mail that should not block, separated by commas.</p>
+          <label class="check"><input type="checkbox" id="replies"> Block until people I've emailed before get a reply</label>
+          <p class="hint">Checks the hub's Gmail for conversations from the last week where the other person wrote last. Reply to clear one, or archive it if it needs no answer. Opening it is not enough. Ads and people you have never written to do not count.</p>
+          </div>
+        </section>
+        <section class="panel" id="p-linkedin">
+          <h2>LinkedIn<span class="state"></span></h2>
+          <div class="inside">
+          <label class="check"><input type="checkbox" id="linkedin"> Block until LinkedIn messages are answered</label>
+          <p class="hint">Uses your LinkedIn login in Chrome. Counts conversations from the last week where the other person wrote last. Reply, react to their message, or archive it to clear one. Sponsored messages never count.</p>
+          </div>
+        </section>
+        <section class="panel" id="p-todo">
+          <h2>To-do list<span class="state"></span></h2>
+          <div class="inside">
+          <label class="check"><input type="checkbox" id="tasks"> Block until today's Google Tasks are done</label>
+          <p class="hint">Uses Google Tasks in the hub's Google account, the same tasks you see in Gmail, Google Calendar and the Tasks app. Tasks due today or earlier block until you check them off. Tasks with no date never block.</p>
+          </div>
+        </section>
+        <section class="panel" id="p-free">
+          <h2>Free time<span class="state"></span></h2>
+          <div class="inside">
+          <label for="freeAfter">Stop blocking after</label>
+          <input type="time" id="freeAfter">
+          <p class="hint">From this time until 6 AM nothing blocks, even if your list is not done. Leave it empty to block all day.</p>
+          </div>
+        </section>
+      </div>
     </div>
   </main>
+  <footer class="hud">
+    <button class="primary" id="save">Save and test</button>
+    <span id="result"></span>
+  </footer>
   <script type="module" src="options.js"></script>
 </body>
 </html>
