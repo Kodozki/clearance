@@ -1,5 +1,7 @@
 // Shared rendering for the popup and the blocked page.
 
+import { SUBMITTED_ORIGINS } from './lib.js';
+
 const HAS_CHROME = !!(globalThis.chrome && chrome.storage && chrome.storage.local);
 
 /** Sample data so the pages can be previewed outside Chrome (?demo=blocked or ?demo=clear). */
@@ -61,15 +63,16 @@ export async function endBreak() {
 }
 
 /**
- * type is 'hide-work', 'show-work', 'close-work' or 'reopen-work'. Chrome asks
+ * type is 'hide-work', 'show-work', 'close-work', 'close-sent' or 'reopen-work'. Chrome asks
  * once to let Clearance see tab addresses. Returns { count } or { error }.
  */
 export async function moveWorkTabs(type) {
   if (!HAS_CHROME) return { count: 0 };
-  if (!(await chrome.permissions.contains({ permissions: ['tabs'] }))) {
+  const need = { permissions: ['tabs'], origins: type === 'close-sent' ? SUBMITTED_ORIGINS : [] };
+  if (!(await chrome.permissions.contains(need))) {
     // The background worker carries on once you say yes.
     chrome.storage.local.set({ workTabsAsked: { type, at: Date.now() } });
-    const granted = await chrome.permissions.request({ permissions: ['tabs'] });
+    const granted = await chrome.permissions.request(need);
     return granted ? { asked: true } : { error: 'Chrome needs your OK before Clearance can see which tabs are for work.' };
   }
   return chrome.runtime.sendMessage({ type });

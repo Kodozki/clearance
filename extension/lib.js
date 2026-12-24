@@ -788,6 +788,38 @@ export function isJobUrl(url) {
   return /^(\/([a-z]{2}([-_][a-z]{2})?|about|about-us|company|corporate|global))*\/(careers?|jobs?)(\/|$)/.test(path);
 }
 
+// Sites that keep the same address after you submit, so only the words on the
+// page tell. These are whole sentences that do not show before submitting.
+const SUBMITTED_WORDS = [
+  { site: 'ashbyhq.com', words: 'your application was successfully submitted' },
+  { site: 'workable.com', words: 'your application has been submitted successfully' },
+  { site: 'linkedin.com', words: 'your application was sent' },
+];
+
+/** What Clearance needs to be allowed to read to check those. LinkedIn already is. */
+export const SUBMITTED_ORIGINS = ['https://*.ashbyhq.com/*', 'https://*.workable.com/*'];
+
+/** The words that would show this application went through, or null if its address or title has to tell. */
+export function submittedWords(url) {
+  const host = isJobUrl(url) && hostOf(url);
+  const rule = host && SUBMITTED_WORDS.find((r) => hostIn(host, [r.site]));
+  return rule ? rule.words : null;
+}
+
+/**
+ * Whether an application tab is one you already sent, going by its address
+ * and title. Only sites known to change one of those after submitting count.
+ */
+export function isSubmittedUrl(url, title = '') {
+  if (!isJobUrl(url)) return false;
+  const host = hostOf(url);
+  const path = new URL(url).pathname.toLowerCase().replace(/\/$/, '');
+  if (hostIn(host, ['myworkdayjobs.com', 'myworkdaysite.com'])) return path.endsWith('/jobtasks/completed/application');
+  if (hostIn(host, ['greenhouse.io'])) return /\/jobs\/\d+\/confirmation$/.test(path);
+  if (hostIn(host, ['taleo.net'])) return title.trim().toLowerCase() === 'thank you';
+  return path.endsWith('/apply/success');
+}
+
 export const MAX_WORK_SITE_EDITS = 50;
 
 function hostOf(url) {

@@ -8,7 +8,7 @@ import {
   RULE_ID, blockRule, hubRequestUrl, canvasItems, canvasPaths, COUNT_ANNOUNCEMENTS,
   LINKEDIN_BASE, profileUrn, linkedinConversationsPath, conversationList, linkedinItems,
   cleanSettings, LEGACY_SETTINGS, cleanSites, hostMatches,
-  parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday, isWorkUrl, addWorkMinute, breakInfo,
+  parseProject, addProjectMinute, dayIn, figmaEditedToday, githubWorkedToday, isWorkUrl, isJobUrl, isSubmittedUrl, submittedWords, SUBMITTED_ORIGINS, addWorkMinute, breakInfo,
   GOAL_TYPES, goalKey, timeGoals, leetcodeSolved, codeforcesSolved, githubPushes, duolingoDone, ankiReviewed,
   hackerrankSolved, codewarsSolved, atcoderSolved, gitlabPushes, finishGoalsFor, finishCounts, projectOrigins,
 } from './lib.js';
@@ -440,13 +440,45 @@ export async function closeWorkTabs(now = Date.now()) {
   const { hiddenTabs } = await chrome.storage.local.get(['hiddenTabs']);
   const { open, work } = await findWorkTabs();
   if (!work.length) return 0;
-  const tabs = work.map((t) => ({ url: t.url, windowId: t.windowId, pinned: !!t.pinned }));
+  await closeTabs(work, open, now);
+  if (hiddenTabs) await chrome.storage.local.remove('hiddenTabs');
+  return work.length;
+}
+
+async function closeTabs(list, open, now) {
+  const tabs = list.map((t) => ({ url: t.url, windowId: t.windowId, pinned: !!t.pinned }));
   await chrome.storage.local.set({ closedTabs: { tabs, at: now } });
   // Chrome should not be left with no window at all.
-  if (work.length === open.length) await chrome.windows.create({});
-  await chrome.tabs.remove(work.map((t) => t.id));
-  if (hiddenTabs) await chrome.storage.local.remove('hiddenTabs');
-  return tabs.length;
+  if (list.length === open.length) await chrome.windows.create({});
+  await chrome.tabs.remove(list.map((t) => t.id));
+}
+
+/** Runs in the page, and only answers yes or no. The page's text stays there. */
+function pageSays(words) {
+  return !!document.body && document.body.innerText.replace(/\s+/g, ' ').toLowerCase().includes(words);
+}
+
+/** Whether this tab shows an application that went through. Anything unsure is a no. */
+async function isSubmittedTab(tab) {
+  if (isSubmittedUrl(tab.url, tab.title)) return true;
+  const words = submittedWords(tab.url);
+  if (!words || tab.discarded) return false;
+  const read = chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageSays, args: [words] });
+  // A frozen tab may never answer.
+  const late = new Promise((resolve) => setTimeout(() => resolve([]), 3000));
+  const [frame] = await Promise.race([read, late]).catch(() => []);
+  return !!(frame && frame.result);
+}
+
+/** Closes the applications you already sent. Returns how many, and how many job tabs stay open. */
+export async function closeSubmittedTabs(now = Date.now()) {
+  if ((await chrome.storage.local.get(['hiddenTabs'])).hiddenTabs) return { count: 0, left: 0 };
+  const { open, work } = await findWorkTabs();
+  const jobs = work.filter((t) => isJobUrl(t.url));
+  const sent = await Promise.all(jobs.map(isSubmittedTab));
+  const done = jobs.filter((t, i) => sent[i]);
+  if (done.length) await closeTabs(done, open, now);
+  return { count: done.length, left: jobs.length - done.length };
 }
 
 /** Opens the tabs from the last close again, skipping any that are already open. */
@@ -543,7 +575,7 @@ export async function showWorkTabs() {
 }
 
 // What the popup's buttons ask for.
-const WORK_TABS = { 'hide-work': () => hideWorkTabs(), 'show-work': () => showWorkTabs(), 'close-work': () => closeWorkTabs(), 'reopen-work': () => reopenWorkTabs() };
+const WORK_TABS = { 'hide-work': () => hideWorkTabs(), 'show-work': () => showWorkTabs(), 'close-work': () => closeWorkTabs(), 'close-sent': () => closeSubmittedTabs(), 'reopen-work': () => reopenWorkTabs() };
 
 /** Asks the hub for the status, saves it and updates the block. */
 export async function poll(refresh = false) {
@@ -706,7 +738,7 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
       return true;
     }
     if (msg && Object.hasOwn(WORK_TABS, msg.type)) {
-      WORK_TABS[msg.type]().then((count) => sendResponse({ count }), (err) => sendResponse({ error: String((err && err.message) || err) }));
+      WORK_TABS[msg.type]().then((r) => sendResponse(typeof r === 'number' ? { count: r } : r), (err) => sendResponse({ error: String((err && err.message) || err) }));
       return true;
     }
     if (msg && msg.type === 'end-break') {
@@ -717,7 +749,7 @@ if (globalThis.chrome && chrome.runtime && chrome.runtime.onInstalled) {
   });
   // Chrome's permission question can close the popup before it hears the answer.
   chrome.permissions.onAdded.addListener(async (added) => {
-    if (!(added.permissions || []).includes('tabs')) return;
+    if (!(added.permissions || []).includes('tabs') && !(added.origins || []).some((o) => SUBMITTED_ORIGINS.includes(o))) return;
     const { workTabsAsked: asked } = await chrome.storage.local.get(['workTabsAsked']);
     await chrome.storage.local.remove('workTabsAsked');
     if (asked && Date.now() - asked.at < 2 * 60000 && Object.hasOwn(WORK_TABS, asked.type)) WORK_TABS[asked.type]().catch(() => {});

@@ -1047,3 +1047,41 @@ test('job postings and applications count as work, on any company site', async (
   assert.ok(isWorkUrl('https://careers.united.com/x', cleanSettings({}), []));
   assert.ok(!isWorkUrl('https://careers.united.com/x', cleanSettings({ notWorkSites: ['united.com'] }), []), 'your "never work" list wins');
 });
+
+test('only applications that clearly went through count as submitted', async () => {
+  const { isSubmittedUrl, submittedWords } = await import('../extension/lib.js');
+  const yes = [
+    ['https://tmobile.wd1.myworkdayjobs.com/en-US/External/jobTasks/completed/application'], ['https://job-boards.greenhouse.io/acme/jobs/123/confirmation?gh_src=x'],
+    ['https://jobs.dayforcehcm.com/acme/CANDIDATEPORTAL/jobs/9/apply/success'], ['https://careers.micron.com/careers/apply/success'],
+    ['https://tas-acme.taleo.net/careersection/careersection/candidateacquisition/flow.jsf', 'Thank You'],
+  ];
+  const no = [
+    ['https://pnc.wd5.myworkdayjobs.com/en-US/External/job/Pittsburgh/Intern_R1/apply/applyManually', 'Create Account'], ['https://job-boards.greenhouse.io/acme/jobs/123'],
+    ['https://jobs.dayforcehcm.com/acme/CANDIDATEPORTAL/jobs/9/apply'], ['https://tas-acme.taleo.net/careersection/careersection/candidateacquisition/flow.jsf', 'Review and Submit'],
+    ['https://careers.ibm.com/careers/JobApplicationSummary?jobId=1'], ['https://jobs.ashbyhq.com/acme/1/application', 'Thank You'], ['https://example.com/apply/success'],
+  ];
+  for (const [u, t] of yes) assert.ok(isSubmittedUrl(u, t), u);
+  for (const [u, t] of no) assert.ok(!isSubmittedUrl(u, t), u);
+  assert.ok(submittedWords('https://www.linkedin.com/jobs/view/1'));
+  assert.strictEqual(submittedWords('https://www.linkedin.com/feed/'), null, 'a post with those words is not an application');
+});
+
+test('closing submitted applications leaves unfinished and unreadable ones open', async () => {
+  const { closeSubmittedTabs, reopenWorkTabs } = await import('../extension/background.js?sent' + Date.now());
+  const store = {};
+  const ashby = (n) => 'https://jobs.ashbyhq.com/acme/' + n + '/application';
+  const sent = 'https://job-boards.greenhouse.io/acme/jobs/1/confirmation';
+  globalThis.chrome = fakeTabs(store, { 1: [sent, ashby(1), ashby(2), ashby(3), 'https://docs.google.com/a', 'https://pnc.wd5.myworkdayjobs.com/x/job/1/apply'] });
+  const all = await chrome.windows.getAll();
+  chrome.scripting = {
+    executeScript: async ({ target }) => {
+      const url = all[0].tabs.find((t) => t.id === target.tabId).url;
+      if (url === ashby(3)) throw new Error('Cannot access contents of the page');
+      return [{ result: url === ashby(1) }];
+    },
+  };
+  assert.deepStrictEqual(await closeSubmittedTabs(), { count: 2, left: 3 });
+  assert.deepStrictEqual(chrome.layout()[1], [ashby(2), ashby(3), 'https://docs.google.com/a', 'https://pnc.wd5.myworkdayjobs.com/x/job/1/apply']);
+  assert.deepStrictEqual(await closeSubmittedTabs(), { count: 0, left: 3 });
+  assert.strictEqual(await reopenWorkTabs(), 2, 'nothing new closed, so the last list is still there');
+});

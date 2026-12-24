@@ -1,4 +1,4 @@
-import { clockLabel, breakInfo, finishPhrases } from './lib.js';
+import { clockLabel, breakInfo, finishPhrases, isJobUrl } from './lib.js';
 import { getState, refreshState, onStateChange, renderItems, ago, renderStreak, renderApplied, renderDone, openOptions, startTestBlock, isTesting, startBreak, endBreak, timeLabel, moveWorkTabs } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -74,16 +74,28 @@ $('check').addEventListener('click', async () => {
 });
 $('break').addEventListener('click', async () => render(await ($('break').dataset.on ? endBreak() : startBreak())));
 async function workTabs(type) {
-  const buttons = [$('work'), $('closeWork'), $('reopenWork')];
+  const buttons = [$('work'), $('closeWork'), $('closeSent'), $('reopenWork')];
   buttons.forEach((b) => { b.disabled = true; });
   const reply = (await moveWorkTabs(type)) || {};
   buttons.forEach((b) => { b.disabled = false; });
   const none = reply.count === 0 && (type === 'hide-work' || type === 'close-work');
-  const note = reply.error || (none ? 'No work tabs are open. You can change what counts as work in Settings.' : '');
+  let note = reply.error || (none ? 'No work tabs are open. You can change what counts as work in Settings.' : '');
+  if (type === 'close-sent' && reply.count !== undefined) {
+    const left = reply.left === 1 ? '1 job tab stays open.' : reply.left + ' job tabs stay open.';
+    note = (reply.count ? 'Closed ' + reply.count + ' you already sent. ' : 'None of these clearly say they were sent. ') + (reply.left ? left : '');
+  }
   $('workNote').textContent = note;
   $('workNote').classList.toggle('hidden', !note);
   render(await getState());
+  showCloseSent();
 }
+/** Only there when a job tab is open and not hidden. */
+async function showCloseSent() {
+  const { hiddenTabs } = await chrome.storage.local.get(['hiddenTabs']);
+  const tabs = await chrome.tabs.query({});
+  $('closeSent').classList.toggle('hidden', !!hiddenTabs || !tabs.some((t) => isJobUrl(t.url)));
+}
+$('closeSent').addEventListener('click', () => workTabs('close-sent'));
 $('work').addEventListener('click', () => workTabs($('work').dataset.type));
 $('closeWork').addEventListener('click', () => workTabs('close-work'));
 $('reopenWork').addEventListener('click', () => workTabs('reopen-work'));
@@ -121,4 +133,5 @@ $('teach').addEventListener('click', async () => {
 $('test').addEventListener('click', async () => render(await startTestBlock()));
 
 getState().then(render);
-onStateChange(() => getState().then(render));
+showCloseSent();
+onStateChange(() => { getState().then(render); showCloseSent(); });
