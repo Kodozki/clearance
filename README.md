@@ -64,6 +64,8 @@ Your data stays in your own Google account. The scripts use read-only scopes: Gm
 
 ## Setup (about 5 minutes)
 
+The first time you open Clearance, a short guide walks you through this in four steps. You can open it again from **Setup guide** on the settings page.
+
 Download `clearance-extension.zip` from the [latest release](https://github.com/Kodozki/clearance/releases/latest) and unzip it.
 
 ### 1. Chrome extension

@@ -7,7 +7,7 @@ import { getState, onStateChange, renderItems, streakText, timeLabel } from './u
 
 const $ = (id) => document.getElementById(id);
 
-chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken', 'projectProgress', 'breakMinutes']).then(({ hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken, projectProgress, breakMinutes }) => {
+chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken', 'projectProgress', 'breakMinutes', 'guideSeen']).then(({ guideSeen, hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken, projectProgress, breakMinutes }) => {
   const s = cleanSettings(settings);
   sites = cleanSites(saved);
   renderSites();
@@ -15,6 +15,7 @@ chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken',
   $('apiKey').value = apiKey || '';
   showHub(!!(hubUrl && apiKey));
   if (!(hubUrl && apiKey)) $('setup').append($('p-hub'));
+  if (!(hubUrl && apiKey) && !guideSeen) showGuide(1);
   $('canvasUrl').value = s.canvasUrl.replace(/^https:\/\//, '');
   $('schoolDomain').value = s.schoolDomain;
   $('ignoreSenders').value = s.ignoreSenders.join(', ');
@@ -63,6 +64,19 @@ function showStates() {
     panel.querySelector('.state').textContent = !on ? 'Off' : on === true ? 'On' : String(on);
   }
 }
+// A ? on each window shows what it does.
+for (const panel of document.querySelectorAll('.panel')) {
+  if (!panel.querySelector('.hint')) continue;
+  const name = panel.querySelector('h2').firstChild.textContent;
+  const ask = document.createElement('button');
+  ask.className = 'ask';
+  ask.textContent = '?';
+  ask.title = 'What this does';
+  ask.setAttribute('aria-label', 'What ' + name + ' does');
+  ask.setAttribute('aria-expanded', 'false');
+  ask.addEventListener('click', () => ask.setAttribute('aria-expanded', String(panel.classList.toggle('help'))));
+  panel.querySelector('h2').append(ask);
+}
 for (const type of ['input', 'change']) document.querySelector('main').addEventListener(type, showStates);
 for (const id of ['sites', 'goals', 'projects']) new MutationObserver(showStates).observe($(id), { childList: true });
 
@@ -80,9 +94,64 @@ function showNow(state) {
   $('p-status').querySelector('.state').textContent = look[1];
   $('nowText').textContent = look[2];
   showDays(state.configured ? status.streak : null);
+  const days = (state.configured && status.streak && status.streak.current) || 0;
+  $('mini').textContent = '\u{1F525} ' + days + '-day streak';
+  $('mini').classList.toggle('hidden', !days);
   $('nowItems').replaceChildren();
   if (items.length) renderItems($('nowItems'), items, 3);
 }
+
+/* ---------- the guide for new people ---------- */
+
+const STEPS = [
+  { title: 'What distracts you?', text: 'Clearance closes these sites until your work is done, then opens them again. Remove any you want to keep and add your own.' },
+  { title: 'Connect your Google account', text: 'Clearance checks your to-do list and email through a small script that lives in your own Google account. This is the longest step, about 3 minutes, and you only do it once.' },
+  { title: 'What should be done first?', text: 'Your sites stay closed until these are handled. Start with one or two. You can add more later, like email and time on a project.' },
+  { title: 'When is it OK to relax?', text: 'Pick a time each night when nothing is blocked, and how long your one break a day can be.' },
+];
+let step = 0; // 0 means the guide is closed
+
+function showGuide(n) {
+  step = n;
+  document.body.classList.toggle('guiding', !!n);
+  $('guide').classList.toggle('hidden', !n);
+  for (const p of document.querySelectorAll('.panel')) p.classList.toggle('step', Number(p.dataset.step) === n);
+  $('guideBack').classList.toggle('hidden', n < 2);
+  $('guideNext').classList.toggle('hidden', !n || n === STEPS.length);
+  $('save').classList.toggle('hidden', !!n && n < STEPS.length);
+  $('save').textContent = n ? 'Save and finish' : 'Save and test';
+  $('guideToggle').textContent = n ? 'Skip the guide' : 'Setup guide';
+  show('', true);
+  scrollTo(0, 0);
+  if (!n) return;
+  $('guideCount').textContent = 'Step ' + n + ' of ' + STEPS.length;
+  $('guideTitle').textContent = STEPS[n - 1].title;
+  $('guideText').textContent = STEPS[n - 1].text;
+  $('guideTitle').focus({ preventScroll: true });
+}
+
+function closeGuide() {
+  if (!step) return;
+  chrome.storage.local.set({ guideSeen: true });
+  showGuide(0);
+  // Connected now, so the hub no longer needs the whole top row.
+  if ($('apiKey').value) document.querySelector('.col').append($('p-hub'));
+}
+
+/** What still has to be fixed on this step, or nothing. */
+function stepProblem() {
+  if (step === 2 && !($('hubUrl').value.trim() && $('apiKey').value.trim())) return 'Connect your hub first. You can also skip the guide and come back to it later.';
+  if (step === 3 && canvasOrigin($('canvasUrl').value) === null) return 'That Canvas address does not look right. Try something like canvas.yourschool.edu.';
+  if (step === 3) return readGoals().error;
+}
+
+$('guideNext').addEventListener('click', () => {
+  const problem = stepProblem();
+  if (problem) return show(problem, false);
+  showGuide(step + 1);
+});
+$('guideBack').addEventListener('click', () => showGuide(step - 1));
+$('guideToggle').addEventListener('click', () => (step ? closeGuide() : showGuide(1)));
 
 /** The streak, big, in the top right corner. */
 function showDays(streak) {
@@ -95,9 +164,15 @@ function showDays(streak) {
     node.textContent = words;
     return node;
   };
+  const n = streak.current || 0;
+  if (n) {
+    const fire = part('span', 'fire', '\u{1F525}');
+    fire.setAttribute('aria-hidden', 'true');
+    $('days').append(fire);
+  }
   const side = document.createElement('div');
   side.append(part('span', 'label', 'Day streak'), part('span', 'note', text.note));
-  $('days').append(part('b', '', String(streak.current)), side);
+  $('days').append(part('b', '', String(n)), side);
 }
 getState().then(showNow);
 onStateChange(() => getState().then(showNow));
@@ -208,7 +283,8 @@ async function showDraft() {
   if (Date.now() - draft.at > 10 * 60000) return;
   if ($('addGoal').disabled) return show('You already have ' + MAX_GOALS + ' daily goals. Remove one first.', false);
   const li = addGoalRow({ type: 'finish', name: draft.host, url: draft.host, phrase: draft.phrases[0] || '' });
-  li.classList.add('new');
+  li.classList.add('new', 'fresh');
+  closeGuide();
   const picks = li.querySelector('.gpicks');
   if (draft.phrases.length > 1) {
     picks.classList.remove('hidden');
@@ -238,6 +314,7 @@ $('addGoal').addEventListener('change', () => {
   $('addGoal').value = '';
   if (!o || !o.value) return;
   const li = addGoalRow({ type: o.value, name: o.dataset.name, url: o.dataset.url });
+  li.classList.add('fresh'); // a goal you just added explains itself
   const first = [...li.querySelectorAll('input')].find((i) => !i.classList.contains('hidden') && !i.value) || li.querySelector('.gcount');
   first.focus();
 });
@@ -433,6 +510,7 @@ $('connect').addEventListener('click', async () => {
   }
   if (reply.error === 'already_set_up') {
     $('keyRow').classList.remove('hidden');
+    $('keyHint').classList.add('keep');
     $('keyHint').textContent = 'This hub was set up before, so paste its API key here: in the hub, open Project Settings, then Script properties, and copy API_KEY. Then click Save and test at the bottom.';
     return connectMessage('This hub already has a key.', false);
   }
@@ -440,7 +518,8 @@ $('connect').addEventListener('click', async () => {
   $('apiKey').value = reply.key;
   await chrome.storage.local.set({ hubUrl, apiKey: reply.key });
   showHub(true);
-  connectMessage('Connected. Pick what to check, then click Save and test.', true);
+  if (step) show('', true);
+  connectMessage(step ? 'Connected. Click Next.' : 'Connected. Pick what to check, then click Save and test.', true);
 });
 
 /* ---------- blocked sites ---------- */
@@ -641,6 +720,7 @@ $('save').addEventListener('click', async () => {
     notWorkSites: $('notWorkSites').value,
   });
   $('save').disabled = true;
+  closeGuide();
   show('Testing…', true);
   await chrome.storage.local.set({ hubUrl, apiKey, settings, breakMinutes, figmaToken, githubToken: $('githubToken').value.trim() });
   const state = await chrome.runtime.sendMessage({ type: 'refresh' });
