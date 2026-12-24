@@ -1030,3 +1030,20 @@ test('closing work tabs keeps their addresses so they can be reopened', async ()
   await closeWorkTabs();
   assert.strictEqual(Object.keys(chrome.layout()).length, 1, 'Chrome keeps a window');
 });
+
+test('job postings and applications count as work, on any company site', async () => {
+  const { isJobUrl, isWorkUrl, cleanSettings } = await import('../extension/lib.js');
+  for (const u of [
+    'https://job-boards.greenhouse.io/acme/jobs/123/confirmation', 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/x',
+    'https://egug.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/26011143',
+    'https://careers.united.com/us/en/job/WHQ1', 'https://apply.careers.microsoft.com/careers/job/1', 'https://www.optimumcareers.com/job/x',
+    'https://corningjobs.corning.com/job/x', 'https://www.tesla.com/careers/search/job/1', 'https://www.google.com/about/careers/applications/',
+    'https://isnetworld.com/en/about/careers/jobs', 'https://www.linkedin.com/jobs/view/1',
+  ]) assert.ok(isJobUrl(u), u);
+  for (const u of [
+    'https://www.reddit.com/r/jobs/', 'https://www.reddit.com/r/careers/', 'https://www.google.com/search?q=careers', 'https://en.wikipedia.org/wiki/Steve_Jobs',
+    'https://www.linkedin.com/feed/', 'https://www.youtube.com/watch?v=careers', 'https://cloud.oraclecloud.com/', 'https://stevejobsarchive.com/', 'chrome://newtab/',
+  ]) assert.ok(!isJobUrl(u), u);
+  assert.ok(isWorkUrl('https://careers.united.com/x', cleanSettings({}), []));
+  assert.ok(!isWorkUrl('https://careers.united.com/x', cleanSettings({ notWorkSites: ['united.com'] }), []), 'your "never work" list wins');
+});

@@ -40,7 +40,7 @@ If nothing you turned on needs attention, the sites are open.
 
 **Break:** once a day, the break button in the popup or on the blocked page opens your sites for 30 minutes, then closes them again. You can change the length in settings.
 
-**Hide work tabs:** when you're done for the day, one button in the popup moves every work tab into its own minimized window, and pressing it again puts them back where they were. **Close work tabs** closes them instead, and you can reopen them from the popup for a day.
+**Hide work tabs:** when you're done for the day, one button in the popup moves every work tab, including job applications you left open, into its own minimized window, and pressing it again puts them back where they were. **Close work tabs** closes them instead, and you can reopen them from the popup for a day.
 
 You can also pick a **free time**, like 10 PM. From then until 6 AM nothing blocks, even if your list isn't done, and blocking starts again in the morning.
 

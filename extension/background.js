@@ -479,7 +479,7 @@ export async function hideWorkTabs() {
   for (const id of new Set(work.map((t) => t.windowId))) {
     if (open.every((t) => t.windowId !== id || ids.has(t.id))) fillers.push((await chrome.tabs.create({ windowId: id })).id);
   }
-  const tabs = work.map((t) => ({ id: t.id, windowId: t.windowId, index: t.index, pinned: !!t.pinned, url: t.url }));
+  const tabs = work.map((t) => ({ id: t.id, windowId: t.windowId, index: t.index, pinned: !!t.pinned, url: t.url, groupId: t.groupId }));
   const home = await chrome.windows.create({ focused: false });
   // Saved before anything moves, so a tab can always be brought back.
   await chrome.storage.local.set({ hiddenTabs: { windowId: home.id, tabs, fillers, count: tabs.length } });
@@ -531,6 +531,8 @@ export async function showWorkTabs() {
     }
     await chrome.tabs.move(h.id, to).catch(() => chrome.tabs.move(h.id, { ...to, index: -1 }));
     if (h.pinned) await chrome.tabs.update(h.id, { pinned: true });
+    // Its group stayed behind if it also had other tabs, so join it again.
+    if (h.groupId !== undefined && h.groupId !== NO_GROUP) await chrome.tabs.group({ groupId: h.groupId, tabIds: [h.id] }).catch(() => {});
   }
   for (const id of hiddenTabs.fillers || []) {
     const tab = await chrome.tabs.get(id).catch(() => null);

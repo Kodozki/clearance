@@ -758,9 +758,35 @@ export const WORK_SITES = [
   'hubspot.com', 'salesforce.com', 'force.com', 'zendesk.com', 'intercom.com', 'stripe.com', 'quickbooks.intuit.com', 'xero.com',
   'shopify.com', 'mailchimp.com', 'docusign.com', 'typeform.com', 'surveymonkey.com', 'qualtrics.com', 'tableau.com',
   'looker.com', 'mixpanel.com', 'amplitude.com', 'hotjar.com', 'semrush.com', 'wordpress.com', 'squarespace.com', 'wix.com',
-  'greenhouse.io', 'lever.co', 'myworkdayjobs.com', 'workday.com', 'handshake.com', 'joinhandshake.com', 'ashbyhq.com',
-  'smartrecruiters.com', 'icims.com', 'wellfound.com', 'indeed.com', 'glassdoor.com', 'levels.fyi',
 ];
+
+// Where job applications are hosted. Thousands of companies share these.
+const JOB_SITES = [
+  'greenhouse.io', 'lever.co', 'ashbyhq.com', 'myworkdayjobs.com', 'myworkdaysite.com', 'workday.com', 'smartrecruiters.com',
+  'icims.com', 'jibeapply.com', 'jobvite.com', 'taleo.net', 'avature.net', 'eightfold.ai', 'phenompeople.com', 'gr8people.com',
+  'ultipro.com', 'ukg.com', 'dayforcehcm.com', 'paylocity.com', 'paycomonline.net', 'bamboohr.com', 'workable.com', 'breezy.hr',
+  'rippling.com', 'recruitee.com', 'teamtailor.com', 'successfactors.com', 'successfactors.eu', 'brassring.com', 'applytojob.com',
+  'adp.com', 'handshake.com', 'joinhandshake.com', 'wellfound.com', 'indeed.com', 'glassdoor.com', 'ziprecruiter.com',
+  'simplify.jobs', 'hiring.cafe', 'workatastartup.com', 'apmseason.com', 'levels.fyi', 'lifeattiktok.com', 'higher.gs.com',
+  'yello.co', 'salesforce-sites.com',
+];
+
+/**
+ * A job posting or application. Many companies host their own, so besides the
+ * list it knows addresses like careers.united.com, optimumcareers.com and
+ * tesla.com/careers. A forum like reddit.com/r/jobs is not one.
+ */
+export function isJobUrl(url) {
+  const host = hostOf(url);
+  if (!host) return false;
+  if (hostIn(host, JOB_SITES)) return true;
+  const path = new URL(url).pathname.toLowerCase();
+  if (hostIn(host, ['oraclecloud.com'])) return path.includes('/candidateexperience/');
+  const labels = host.split('.');
+  if (labels.slice(0, -1).some((l) => /careers?$/.test(l))) return true;
+  if (labels.slice(0, -2).some((l) => /jobs?$|^jobdetails$/.test(l))) return true;
+  return /^(\/([a-z]{2}([-_][a-z]{2})?|about|about-us|company|corporate|global))*\/(careers?|jobs?)(\/|$)/.test(path);
+}
 
 export const MAX_WORK_SITE_EDITS = 50;
 
@@ -793,8 +819,8 @@ export function cleanHosts(raw) {
 /**
  * Whether a page counts toward work time. In order: your blocked sites and
  * "never work" list say no, your "also work" list, your projects, Canvas, your
- * school or work email domain and any .edu site say yes, then the built-in
- * list decides. Anything else does not count.
+ * school or work email domain, any .edu site and job applications say yes,
+ * then the built-in list decides. Anything else does not count.
  */
 export function isWorkUrl(url, settings, blockedSites) {
   const host = hostOf(url);
@@ -805,7 +831,7 @@ export function isWorkUrl(url, settings, blockedSites) {
   const canvas = settings.canvasUrl && hostOf(settings.canvasUrl);
   if (canvas && hostIn(host, [canvas])) return true;
   if (settings.schoolDomain && hostIn(host, [settings.schoolDomain])) return true;
-  if (/\.edu$/.test(host)) return true;
+  if (/\.edu$/.test(host) || isJobUrl(url)) return true;
   return hostIn(host, WORK_SITES);
 }
 
