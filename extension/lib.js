@@ -838,6 +838,18 @@ function hostIn(host, list) {
   return (list || []).some((d) => host === d || host.endsWith('.' + d));
 }
 
+/**
+ * Where the settings windows go: one list of names per column. Unknown and
+ * repeated names are dropped, and a window the saved layout does not know
+ * about (new in an update, say) goes to the end of its usual column.
+ */
+export function cleanLayout(raw, usual) {
+  const left = new Set(usual.flat());
+  const out = usual.map((_, i) => (Array.isArray(raw) && Array.isArray(raw[i]) ? raw[i] : []).filter((name) => left.delete(name)));
+  usual.forEach((names, i) => names.forEach((name) => { if (left.has(name)) out[i].push(name); }));
+  return out;
+}
+
 /** "Mytool.com/app, https://intranet.co/x" -> ["mytool.com", "intranet.co"]. */
 export function cleanHosts(raw) {
   const list = Array.isArray(raw) ? raw : String(raw || '').split(/[,\s]+/);

@@ -1098,3 +1098,14 @@ test('every LinkedIn tab is hidden or closed, unless you blocked it or said it i
   assert.strictEqual(await closeWorkTabs(), 0);
   assert.ok(!isWorkUrl('https://www.linkedin.com/feed/', cleanSettings({}), []), 'the feed is not work time');
 });
+
+import { cleanLayout } from '../extension/lib.js';
+
+test('A saved settings layout never loses or repeats a window', () => {
+  const usual = [['a', 'b'], ['c'], ['d']];
+  assert.deepStrictEqual(cleanLayout(undefined, usual), usual);
+  assert.deepStrictEqual(cleanLayout('junk', usual), usual);
+  assert.deepStrictEqual(cleanLayout([['c', 'a'], [], ['d', 'b']], usual), [['c', 'a'], [], ['d', 'b']]);
+  assert.deepStrictEqual(cleanLayout([['a', 'a', 'gone'], ['a', null], 7], usual), [['a', 'b'], ['c'], ['d']]);
+  assert.deepStrictEqual(cleanLayout([['d']], usual), [['d', 'a', 'b'], ['c'], []]);
+});

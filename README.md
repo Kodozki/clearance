@@ -73,7 +73,7 @@ Download `clearance-extension.zip` from the [latest release](https://github.com/
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
 2. Click **Load unpacked** and choose the unzipped folder.
 
-The settings page opens on its own. Everything else happens there.
+The settings page opens on its own. Everything else happens there. Drag a window by its title to move it. Clearance remembers where you put it.
 
 ### 2. Hub (your Google account)
 

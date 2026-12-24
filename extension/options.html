@@ -26,7 +26,7 @@
     body { min-height: 100vh; display: flex; flex-direction: column; }
     main { flex: 1; width: 100%; padding: 24px 0 30px; }
     .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; align-items: start; }
-    .col { display: grid; gap: 18px; min-width: 0; }
+    .col { display: grid; gap: 18px; min-width: 0; align-content: start; }
     #setup:not(:empty) { margin-bottom: 18px; }
 
     /* One window. The bar on top is bright when that check is on. */
@@ -49,6 +49,18 @@
     .ask:hover, .help .ask { border-color: var(--accent); color: var(--accent-hot); }
     #p-hub .ask { margin-left: auto; }
     .guiding .ask, #setup .ask { display: none; }
+    /* Drag a window by its title. The dots show up when you point at it. */
+    body:not(.guiding) .col .panel h2 { cursor: grab; user-select: none; }
+    .grip { position: absolute; left: 3px; top: 14px; width: 10px; height: 16px; padding: 0; border: none; clip-path: none; cursor: grab; touch-action: none; opacity: 0; background: radial-gradient(circle, var(--accent-hot) 1.2px, transparent 1.6px) 0 0 / 5px 5.33px; }
+    .grip:hover { background: radial-gradient(circle, var(--accent-hot) 1.2px, transparent 1.6px) 0 0 / 5px 5.33px; }
+    .panel:hover .grip, .grip:focus-visible { opacity: 1; }
+    .guiding .grip, #setup .grip { display: none; }
+    .slot { border: 1px dashed var(--accent); background: rgb(166 138 232 / 0.07); }
+    .lifted { position: fixed; z-index: 5; opacity: 0.94; box-shadow: 0 18px 44px rgb(0 0 0 / 0.55); }
+    .panel.placed { animation: none; }
+    .arranging, .arranging * { cursor: grabbing !important; }
+    /* full-height columns, so an empty one can still be dropped into */
+    .arranging .board { align-items: stretch; }
     .inside { padding: 10px 16px 20px; }
     .inside > :first-child { margin-top: 0; }
     .clock { border: 1px solid var(--bar); color: var(--bar); font: 700 clamp(30px, 3.1vw, 52px)/1 var(--display); letter-spacing: 0.05em; text-align: center; padding: 14px 6px 12px; font-variant-numeric: tabular-nums; }
@@ -62,6 +74,8 @@
     .mini { margin: 12px 0 0; color: var(--amber); font-family: var(--mono); font-size: 12.5px; font-weight: 700; }
     .now { margin: 12px 0 0; }
     .textlink { margin-left: auto; padding: 4px 0; background: none; border: none; clip-path: none; color: var(--muted); font-family: var(--sans); font-size: 13px; letter-spacing: 0; text-transform: none; text-decoration: underline; text-underline-offset: 2px; }
+    .textlink:not(.hidden) + .textlink { margin-left: 0; }
+    .guiding #resetLayout { display: none; }
     .textlink:hover { background: none; color: var(--accent-hot); }
 
     /* The guide for new people: the same windows, but only the ones for this step. */
@@ -381,6 +395,7 @@
     <button class="primary hidden" id="guideNext">Next</button>
     <button class="primary" id="save">Save and test</button>
     <span id="result"></span>
+    <button class="textlink hidden" id="resetLayout">Reset layout</button>
     <button class="textlink" id="guideToggle">Setup guide</button>
   </footer>
   <script type="module" src="options.js"></script>

@@ -3,17 +3,19 @@ import {
   parseProject, projectOrigins, MAX_PROJECTS, suggestProjects, cleanHosts, cleanBreakMinutes,
   GOAL_TYPES, MAX_GOALS, goalUser, goalKey, breakInfo, clockLabel,
 } from './lib.js';
+import { placePanels } from './arrange.js';
 import { getState, onStateChange, renderItems, streakText, timeLabel } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
-chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken', 'projectProgress', 'breakMinutes', 'guideSeen']).then(({ guideSeen, hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken, projectProgress, breakMinutes }) => {
+chrome.storage.local.get(['hubUrl', 'apiKey', 'settings', 'sites', 'figmaToken', 'githubToken', 'projectProgress', 'breakMinutes', 'guideSeen', 'layout']).then(({ layout, guideSeen, hubUrl, apiKey, settings, sites: saved, figmaToken, githubToken, projectProgress, breakMinutes }) => {
   const s = cleanSettings(settings);
   sites = cleanSites(saved);
   renderSites();
   $('hubUrl').value = hubUrl || '';
   $('apiKey').value = apiKey || '';
   showHub(!!(hubUrl && apiKey));
+  placePanels(layout);
   if (!(hubUrl && apiKey)) $('setup').append($('p-hub'));
   if (!(hubUrl && apiKey) && !guideSeen) showGuide(1);
   $('canvasUrl').value = s.canvasUrl.replace(/^https:\/\//, '');
@@ -67,7 +69,7 @@ function showStates() {
 // A ? on each window shows what it does.
 for (const panel of document.querySelectorAll('.panel')) {
   if (!panel.querySelector('.hint')) continue;
-  const name = panel.querySelector('h2').firstChild.textContent;
+  const name = panel.querySelector('h2').textContent;
   const ask = document.createElement('button');
   ask.className = 'ask';
   ask.textContent = '?';
@@ -90,7 +92,8 @@ function showNow(state) {
   else if (rest.on) look = ['clear', 'On break', 'Your sites are open until ' + timeLabel(rest.until) + '.'];
   else if (status.freeAfter) look = ['clear', 'Free time', 'Nothing blocks until ' + clockLabel(status.freeUntil || '06:00') + '.'];
   else if (status.blocked) look = ['blocked', 'Blocked', 'Handle these and your sites open again.'];
-  $('p-status').className = 'panel ' + look[0];
+  $('p-status').classList.remove('setup', 'clear', 'blocked');
+  $('p-status').classList.add(look[0]);
   $('p-status').querySelector('.state').textContent = look[1];
   $('nowText').textContent = look[2];
   showDays(state.configured ? status.streak : null);
@@ -135,7 +138,7 @@ function closeGuide() {
   chrome.storage.local.set({ guideSeen: true });
   showGuide(0);
   // Connected now, so the hub no longer needs the whole top row.
-  if ($('apiKey').value) document.querySelector('.col').append($('p-hub'));
+  if ($('apiKey').value) placePanels();
 }
 
 /** What still has to be fixed on this step, or nothing. */
